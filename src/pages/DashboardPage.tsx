@@ -7,6 +7,7 @@ import { Users, ClipboardList, ShoppingCart, CreditCard, TrendingUp, AlertTriang
 import { useNavigate } from 'react-router-dom';
 import GerarPixMensalidade from '../components/GerarPixMensalidade';
 import { PLATFORM_PIX_VALOR } from '../config/platformPix';
+import { PLANO_CONSULTORIO } from '../constants/planos';
 // Mesmo criterio ja usado em AdminPanelPage.tsx (alertasVencimento) para
 // decidir quando avisar sobre o vencimento do pagamento manual via Pix —
 // centralizado em utils/adminDates.ts (01/09/2026) pra parar de ter uma
@@ -137,7 +138,7 @@ export default function DashboardPage() {
   // 5 dias antes, do mesmo jeito que já era feito no antigo sistema SSótica.
   useEffect(() => {
     if (!tenantId) return;
-    supabase.from('tenants').select('status, trial_end_date, next_billing').eq('id', tenantId).single()
+    supabase.from('tenants').select('status, trial_end_date, next_billing, modulo_otica_ativo').eq('id', tenantId).single()
       .then(({ data }) => {
         if (!data) return;
         const hoje = new Date();
@@ -154,7 +155,8 @@ export default function DashboardPage() {
           if (diasCobranca !== null) {
             // Valor fixo pedido pelo Carlos (01/09/2026): R$ 99,99 para todos
             // os inquilinos, independente do mrr_value de cada um.
-            setBillingInfo({ dias: diasCobranca, valor: PLATFORM_PIX_VALOR });
+            // 28/11/2026: quem tem so o Consultorio paga o plano dele (R$ 49,99).
+            setBillingInfo({ dias: diasCobranca, valor: data.modulo_otica_ativo === false ? PLANO_CONSULTORIO.valor : PLATFORM_PIX_VALOR });
           } else {
             setBillingInfo(null);
           }

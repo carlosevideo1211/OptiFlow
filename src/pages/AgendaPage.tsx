@@ -137,8 +137,17 @@ export default function AgendaPage() {
     return `${s.getDate()} de ${MESES[s.getMonth()]} – ${e.getDate()} de ${MESES[e.getMonth()]} de ${e.getFullYear()}`;
   };
 
-  const getSlot = (date: string, hora: string) =>
-    consultas.filter(c => c.date === date && c.time === hora && matchProfissional(c.professional_name));
+  // Cada linha da grade pega as consultas de [esta hora, proxima hora). Antes so entrava hora exata: 15:45 sumia.
+  // Antes da 1a linha cai na 1a; depois da ultima, na ultima.
+  const getSlot = (date: string, hora: string) => {
+    const i = horarios.indexOf(hora);
+    const ini = i === 0 ? -1 : toMin(hora), fim = i === horarios.length - 1 ? 24 * 60 : toMin(horarios[i + 1]);
+    return consultas.filter(c => {
+      if (c.date !== date || !matchProfissional(c.professional_name)) return false;
+      const m = toMin(String(c.time || '00:00').slice(0, 5));
+      return m >= ini && m < fim;
+    });
+  };
 
   const set = (k: string, v: any) => setForm(p => ({ ...p, [k]: v }));
 

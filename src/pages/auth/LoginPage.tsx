@@ -183,6 +183,7 @@ export default function LoginPage() {
               <div style={{ marginBottom: 4 }}>
                 <span style={{ fontSize: 22, fontWeight: 800, color: 'var(--text)' }}>R$ {PLANO_OTICA.valor.toFixed(2).replace('.', ',')}</span>
                 <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>/mês</span>
+                <div style={{ fontSize: 11, color: '#22c55e', fontWeight: 600 }}>ou R$ {PLANO_OTICA.valorAnual.toFixed(2).replace('.', ',')}/ano</div>
               </div>
               <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 10 }}>Ótica completa + Consulta/Rx</div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
@@ -199,6 +200,7 @@ export default function LoginPage() {
               <div style={{ marginBottom: 4 }}>
                 <span style={{ fontSize: 22, fontWeight: 800, color: 'var(--text)' }}>R$ {PLANO_CONSULTORIO.valor.toFixed(2).replace('.', ',')}</span>
                 <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>/mês</span>
+                <div style={{ fontSize: 11, color: '#22c55e', fontWeight: 600 }}>ou R$ {PLANO_CONSULTORIO.valorAnual.toFixed(2).replace('.', ',')}/ano</div>
               </div>
               <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 10 }}>Só Consulta/Rx</div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>

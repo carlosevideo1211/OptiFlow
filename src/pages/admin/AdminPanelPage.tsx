@@ -64,7 +64,7 @@ interface Tenant {
   // ser restaurado. Pedido pelo Carlos (01/09/2026) pra excluir deixar de
   // ser uma acao sem volta.
   excluido_em?: string | null;
-  // Sobrescreve o valor padrao do plano (199.99/49.99) na cobranca real via
+  // Sobrescreve o valor padrao do plano (99.99/49.99) na cobranca real via
   // Pix Automatico (Asaas), so pra ESTE inquilino. Pedido pelo Carlos
   // (07/09/2026) pra dar desconto caso a caso pra quem nao quiser algum dos
   // recursos do plano completo (ex: inquilino que nao quer Nota Fiscal),
@@ -77,7 +77,7 @@ const PLAN_LABELS: Record<Plan,string> = {
   trial:'Trial', otica:'Otica e Consultorio', consultorio:'Consultorio', cancelado:'Cancelado'
 };
 const PLAN_PRICES: Record<Plan,number> = {
-  trial:0, otica:199.99, consultorio:49.99, cancelado:0
+  trial:0, otica:99.99, consultorio:49.99, cancelado:0
 };
 const STATUS_LIST = [
   { value:'trial',        label:'Trial',        color:'#f59e0b', bg:'rgba(245,158,11,.15)' },
@@ -383,7 +383,8 @@ export default function AdminPanelPage() {
     const hoje = new Date();
     const vencimentoAtual = t.next_billing ? new Date(t.next_billing+'T00:00:00') : null;
     const base = (vencimentoAtual && vencimentoAtual > hoje) ? vencimentoAtual : hoje;
-    const nb = new Date(base); nb.setDate(nb.getDate() + meses*30);
+    // Plano anual (28/11/2026): 12 meses = 1 ano certinho (no mesmo dia do ano seguinte).
+    const nb = new Date(base); if (meses === 12) nb.setFullYear(nb.getFullYear() + 1); else nb.setDate(nb.getDate() + meses*30);
     const novoNextBilling = toLocalDateStr(nb);
     const ok = await salvarVencimento(t, novoNextBilling, t.next_billing || null);
     if (!ok) return;
@@ -788,10 +789,10 @@ export default function AdminPanelPage() {
                               {aberto && (
                                 <div style={{ marginTop:4 }}>
                                   <div style={{ display:'flex', flexWrap:'wrap', gap:4, justifyContent:'center', maxWidth:140, marginLeft:'auto', marginRight:'auto' }}>
-                                    {[1,2,3,6].map(m=>(
+                                    {[1,2,3,6,12].map(m=>(
                                       <button key={m} onClick={()=>confirmarPagamentoManual(t,m)}
                                         style={{ fontSize:10, fontWeight:700, padding:'2px 6px', borderRadius:4, border:'1px solid rgba(34,197,94,.3)', background:'rgba(34,197,94,.1)', color:'#22c55e', cursor:'pointer' }}>
-                                        {m===1 ? '1 mes pago' : m+' meses pagos'}
+                                        {m===1 ? '1 mes pago' : m===12 ? '1 ano pago (anual)' : m+' meses pagos'}
                                       </button>
                                     ))}
                                   </div>

@@ -87,6 +87,11 @@ export default function RegisterPage() {
       toast.success('Conta criada! Bem-vindo ao OptiFlow 14 dias gratis!');
       navigate('/dashboard');
     } catch (err: any) {
+      if (/already registered|already been registered|already exists/i.test(err?.message || '')) {
+        toast.error('Este e-mail já tem cadastro. Entre com a sua senha ou toque em "Esqueci a senha".', { duration: 8000 });
+        navigate('/login');
+        return;
+      }
       toast.error(err.message ?? 'Erro ao criar conta');
     } finally {
       setLoading(false);

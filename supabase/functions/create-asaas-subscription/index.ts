@@ -18,7 +18,7 @@ const SUPABASE_SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 // para o caso de vir null por algum motivo.
 // Reajustado de 99.99 para 199.99 em 07/09/2026 (decisao do Carlos): o plano
 // Otica passou a incluir WhatsApp Oficial (Meta) e Nota Fiscal automatica.
-const PLANO_OTICA_VALOR = 199.99;
+const PLANO_OTICA_VALOR = 99.99; // 28/11/2026: de volta a 99,99 (WhatsApp oficial e NF-e sao negociados a parte)
 const PLANO_OTICA_DESCRICAO = "Assinatura OptiFlow - Otica + Consultas/Rx";
 const PLANO_CONSULTORIO_VALOR = 49.99;
 const PLANO_CONSULTORIO_DESCRICAO = "Assinatura OptiFlow - Consultas/Rx";

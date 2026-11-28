@@ -16,10 +16,12 @@ export default function GerarPixMensalidade({
   open,
   onClose,
   valor,
+  titulo = 'Pagar mensalidade via Pix',
 }: {
   open: boolean;
   onClose: () => void;
   valor: number;
+  titulo?: string;
 }) {
   const qrRef = useRef<HTMLDivElement>(null);
   const [copiado, setCopiado] = useState(false);
@@ -77,7 +79,7 @@ export default function GerarPixMensalidade({
           <X size={20} />
         </button>
 
-        <h3 style={{ fontSize: 17, fontWeight: 700, marginBottom: 4 }}>Pagar mensalidade via Pix</h3>
+        <h3 style={{ fontSize: 17, fontWeight: 700, marginBottom: 4 }}>{titulo}</h3>
         <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 16 }}>
           Valor: <b>{formatBRL(valor)}</b>
         </p>

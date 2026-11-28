@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase';
 import toast from 'react-hot-toast';
 import { Check, QrCode, X, Loader2, CheckCircle, Copy, MessageCircle } from 'lucide-react';
 import { PLANO_OTICA, PLANO_CONSULTORIO } from '../constants/planos';
+import GerarPixMensalidade from '../components/GerarPixMensalidade';
 
 const WHATSAPP = '5592992779106';
 
@@ -39,7 +40,7 @@ type AssinaturaResposta = {
 };
 
 export default function PlanosPage() {
-  const { tenantId } = useAuth();
+  const { tenantId, signOut } = useAuth();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [assinatura, setAssinatura] = useState<AssinaturaResposta | null>(null);
@@ -51,7 +52,11 @@ export default function PlanosPage() {
   // NOT NULL DEFAULT true no banco; comeca em true (plano Otica) ate a busca
   // abaixo responder, seguindo o mesmo padrao defensivo do Shell.tsx.
   const [moduloOticaAtivo, setModuloOticaAtivo] = useState<boolean>(true);
+  // 28/11/2026: a tela nao tinha saida (o cliente ficava preso nela mesmo com o acesso liberado).
+  // null = ainda carregando; true = acesso vencido/cancelado (so pode assinar, falar no WhatsApp ou sair).
+  const [bloqueado, setBloqueado] = useState<boolean | null>(null);
   const qrRef = useRef<HTMLDivElement>(null);
+  const [pixAnual, setPixAnual] = useState(false);
   const plano = moduloOticaAtivo ? PLANO_OTICA : PLANO_CONSULTORIO;
 
   useEffect(() => {
@@ -60,11 +65,14 @@ export default function PlanosPage() {
     const buscarModulo = async () => {
       const { data } = await supabase
         .from('tenants')
-        .select('modulo_otica_ativo')
+        .select('modulo_otica_ativo, status, plan, trial_end_date')
         .eq('id', tenantId)
         .maybeSingle();
       if (cancelado) return;
       setModuloOticaAtivo(data?.modulo_otica_ativo !== false);
+      // Mesma regra do AuthContext que manda para esta tela.
+      const venceuTeste = data?.status === 'trial' && data?.plan === 'trial' && !!data?.trial_end_date && new Date(data.trial_end_date) < new Date();
+      setBloqueado(venceuTeste || data?.status === 'cancelado' || data?.plan === 'cancelado');
     };
     buscarModulo();
     return () => { cancelado = true; };
@@ -190,9 +198,22 @@ export default function PlanosPage() {
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg)', padding: '40px 20px' }}>
       <div style={{ maxWidth: 460, margin: '0 auto' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 20 }}>
+          {bloqueado === false
+            ? <button className="btn btn-secondary" onClick={() => { window.location.href = '/dashboard'; }}>← Voltar ao sistema</button>
+            : <span />}
+          <button className="btn btn-secondary" onClick={async () => { await signOut(); window.location.href = '/login'; }}>Sair</button>
+        </div>
+        {bloqueado && (
+          <div className="card" style={{ padding: 16, marginBottom: 20, borderLeft: '4px solid #f59e0b', fontSize: 14, color: 'var(--text)' }}>
+            Seu período de teste acabou. Para continuar usando, escolha um plano abaixo ou{' '}
+            <a href={`https://wa.me/${WHATSAPP}?text=${encodeURIComponent('Ola! Meu acesso ao OptiFlow venceu e quero continuar usando.')}`}
+              target="_blank" rel="noreferrer" style={{ color: '#22c55e', fontWeight: 700 }}>fale com a gente no WhatsApp</a>.
+          </div>
+        )}
         <div style={{ textAlign: 'center', marginBottom: 40 }}>
           <h1 style={{ fontSize: 32, fontWeight: 800, color: 'var(--text)', marginBottom: 8 }}>Assine o OptiFlow</h1>
-          <p style={{ color: 'var(--text-muted)', fontSize: 16 }}>Um plano so, sem pegadinha. Cancele quando quiser.</p>
+          <p style={{ color: 'var(--text-muted)', fontSize: 16 }}>Pague por mês ou por ano. Sem pegadinha.</p>
         </div>
 
         <div className="card" style={{ padding: 32, borderTop: '3px solid #6366f1' }}>
@@ -233,6 +254,27 @@ export default function PlanosPage() {
             Voce autoriza uma vez; as proximas cobrancas acontecem sozinhas, sem precisar pagar todo mes na mao.
           </p>
         </div>
+
+        <div className="card" style={{ padding: 24, marginTop: 16, borderTop: '3px solid #22c55e' }}>
+          <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--text)', marginBottom: 4 }}>{plano.nome} · Anual</div>
+          <div style={{ marginBottom: 6 }}>
+            <span style={{ fontSize: 30, fontWeight: 800, color: '#22c55e' }}>R$ {plano.valorAnual.toFixed(2).replace('.', ',')}</span>
+            <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>/ano</span>
+          </div>
+          <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 16 }}>
+            Economize R$ {(plano.valor * 12 - plano.valorAnual).toFixed(2).replace('.', ',')} em relação a pagar 12 meses. Pagamento único no Pix.
+          </div>
+          <button className="btn btn-secondary" style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '12px', fontSize: 14 }}
+            onClick={() => setPixAnual(true)}>
+            <QrCode size={16} />Pagar o ano com Pix
+          </button>
+          <p style={{ textAlign: 'center', marginTop: 12, color: 'var(--text-muted)', fontSize: 12 }}>
+            Depois de pagar,{' '}
+            <a href={`https://wa.me/${WHATSAPP}?text=${encodeURIComponent('Ola! Paguei o plano anual do OptiFlow (' + plano.nome + '). Segue o comprovante.')}`}
+              target="_blank" rel="noreferrer" style={{ color: '#22c55e' }}>mande o comprovante no WhatsApp</a>: liberamos o ano todo no mesmo dia.
+          </p>
+        </div>
+        <GerarPixMensalidade open={pixAnual} onClose={() => setPixAnual(false)} valor={plano.valorAnual} titulo="Pagar o plano anual via Pix" />
       </div>
 
       {assinatura && (
