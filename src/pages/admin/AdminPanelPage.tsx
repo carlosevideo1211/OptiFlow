@@ -32,6 +32,7 @@ interface Tenant {
   phone?: string;
   plan: Plan;
   status: string;
+  modulo_otica_ativo?: boolean;
   trial_end_date?: string;
   next_billing?: string;
   mrr_value?: number;
@@ -266,6 +267,25 @@ export default function AdminPanelPage() {
   // PLAN_PRICES la em cima, com os mesmos planos ficticios — exatamente o
   // tipo de duplicacao que causou o banner "Basico/Pro/Premium" desatualizado
   // mencionado em src/constants/planos.ts. Reaproveita PLAN_PRICES direto.
+  // 28/11/2026 (Carlos): trocar a conta entre Otica e Consultorio (tudo) e So Consultorio (so as telas de consulta).
+  // Nao apaga nada: os dados da otica continuam guardados e voltam a aparecer se trocar de volta.
+  const trocarTipo = async (t: Tenant) => {
+    const paraOtica = t.modulo_otica_ativo === false;
+    const nome = paraOtica ? 'ÓTICA E CONSULTÓRIO (tudo liberado)' : 'SÓ CONSULTÓRIO (some a parte da ótica: vendas, OS, estoque, crediário...)';
+    if (!confirm('Trocar ' + t.company_name + ' para ' + nome + '?\n\nNada é apagado: os dados ficam guardados e voltam se trocar de novo.')) return;
+    const updates: any = { modulo_otica_ativo: paraOtica };
+    if (t.plan === 'otica' || t.plan === 'consultorio') {
+      updates.plan = paraOtica ? 'otica' : 'consultorio';
+      updates.mrr_value = PLAN_PRICES[updates.plan as Plan] || 0;
+    }
+    setUpdating(t.id);
+    const { error } = await supabase.from('tenants').update(updates).eq('id', t.id);
+    setUpdating(null);
+    if (error) { toast.error('Não trocou: ' + error.message); return; }
+    setTenants(prev => prev.map(x => x.id === t.id ? { ...x, ...updates } : x));
+    toast.success(paraOtica ? 'Agora é Ótica e Consultório.' : 'Agora é só Consultório.');
+  };
+
   const updateField = async (id: string, field: string, value: any) => {
     setUpdating(id);
     const updates: any = { [field]: value };
@@ -279,6 +299,9 @@ export default function AdminPanelPage() {
         updates.next_billing = toLocalDateStr(nb);
       }
       if (value === 'cancelado') updates.status = 'cancelado';
+      // O plano pago escolhe os modulos: Otica e Consultorio liga a parte da otica; Consultorio deixa so as consultas.
+      if (value === 'otica') updates.modulo_otica_ativo = true;
+      if (value === 'consultorio') updates.modulo_otica_ativo = false;
     }
 
     // Ao ativar o status manualmente, garante que o plano nao fica preso em "trial"
@@ -738,6 +761,14 @@ export default function AdminPanelPage() {
                           style={{ fontSize:11, fontWeight:700, padding:'3px 8px', borderRadius:20, border:'none', background:'rgba(99,102,241,.15)', color:'#6366f1', cursor:'pointer', outline:'none' }}>
                           {PLANS.map(p=><option key={p} value={p}>{PLAN_LABELS[p]} - R$ {PLAN_PRICES[p]}/mes</option>)}
                         </select>
+                        <div>
+                          <button onClick={()=>trocarTipo(t)} disabled={updating===t.id} title="Clique para trocar entre Ótica e Consultório e Só Consultório"
+                            style={{ marginTop:4, fontSize:10.5, fontWeight:700, padding:'2px 8px', borderRadius:20, cursor:'pointer',
+                              border:'1px solid '+(t.modulo_otica_ativo===false?'#06b6d4':'#6366f1'), background:'transparent',
+                              color: t.modulo_otica_ativo===false?'#06b6d4':'#a5b4fc' }}>
+                            {t.modulo_otica_ativo===false ? '🩺 Só Consultório' : '🏪 Ótica e Consultório'} ⇄
+                          </button>
+                        </div>
                       </td>
                       <td style={{ textAlign:'center' }}>
                         <select value={t.status} onChange={e=>updateField(t.id,'status',e.target.value)}

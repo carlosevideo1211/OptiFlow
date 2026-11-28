@@ -57,6 +57,7 @@ export default function PlanosPage() {
   const [bloqueado, setBloqueado] = useState<boolean | null>(null);
   const qrRef = useRef<HTMLDivElement>(null);
   const [pixAnual, setPixAnual] = useState(false);
+  const [pixMensal, setPixMensal] = useState(false);
   const plano = moduloOticaAtivo ? PLANO_OTICA : PLANO_CONSULTORIO;
 
   useEffect(() => {
@@ -241,6 +242,9 @@ export default function PlanosPage() {
             </span>
           </div>
 
+          <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)', marginBottom: 8 }}>
+            Opção 1 · Pix Automático <span style={{ fontSize: 11, color: '#fff', background: '#6366f1', borderRadius: 999, padding: '2px 8px', marginLeft: 4 }}>recomendado</span>
+          </div>
           <button
             className="btn btn-primary"
             style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '12px', fontSize: 14 }}
@@ -251,12 +255,25 @@ export default function PlanosPage() {
             {loading ? 'Gerando cobranca...' : 'Assinar com Pix Automatico'}
           </button>
           <p style={{ textAlign: 'center', marginTop: 12, color: 'var(--text-muted)', fontSize: 12 }}>
-            Voce autoriza uma vez; as proximas cobrancas acontecem sozinhas, sem precisar pagar todo mes na mao.
+            Autorize uma vez no seu banco e não se preocupe mais: o valor sai sozinho todo mês e o acesso é liberado na hora.
+          </p>
+
+          <div style={{ borderTop: '1px solid var(--border)', margin: '20px 0 16px' }} />
+          <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)', marginBottom: 8 }}>Opção 2 · Pix do mês, na mão</div>
+          <button className="btn btn-secondary" style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '12px', fontSize: 14 }}
+            onClick={() => setPixMensal(true)}>
+            <QrCode size={16} />Pagar este mês com Pix
+          </button>
+          <p style={{ textAlign: 'center', marginTop: 12, color: 'var(--text-muted)', fontSize: 12 }}>
+            Você paga todo mês, quando quiser. Depois de pagar,{' '}
+            <a href={`https://wa.me/${WHATSAPP}?text=${encodeURIComponent('Ola! Paguei a mensalidade do OptiFlow (' + plano.nome + ') no Pix. Segue o comprovante.')}`}
+              target="_blank" rel="noreferrer" style={{ color: '#6366f1' }}>mande o comprovante no WhatsApp</a>: liberamos no mesmo dia.
           </p>
         </div>
+        <GerarPixMensalidade open={pixMensal} onClose={() => setPixMensal(false)} valor={plano.valor} titulo="Pagar a mensalidade via Pix" />
 
         <div className="card" style={{ padding: 24, marginTop: 16, borderTop: '3px solid #22c55e' }}>
-          <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--text)', marginBottom: 4 }}>{plano.nome} · Anual</div>
+          <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--text)', marginBottom: 4 }}>Opção 3 · {plano.nome} · Anual</div>
           <div style={{ marginBottom: 6 }}>
             <span style={{ fontSize: 30, fontWeight: 800, color: '#22c55e' }}>R$ {plano.valorAnual.toFixed(2).replace('.', ',')}</span>
             <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>/ano</span>
