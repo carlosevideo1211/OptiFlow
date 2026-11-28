@@ -8,20 +8,14 @@ import {
   Bold, Italic, List as ListIcon, ListOrdered,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { SECOES_PADRAO } from './EscolherAvaliacoes';
 
 // Layout salvo em clinic_settings.ficha_layout (jsonb, já existente).
 // Isso configura QUAIS seções aparecem e em que ordem na Ficha de
 // Atendimento (Fase 5/6, ainda não construída) — não é o formulário
 // clínico em si.
 
-const SECOES_PADRAO = [
-  'Anamnese', 'Prescrição do Último Exame', 'Acuidade Visual', 'Biomicroscopia',
-  'Ceratometria', 'Tonometria', 'Forometria', 'Oftalmoscopia',
-  'Retinoscopia Dinâmica', 'Retinoscopia Estática', 'Avaliação Motora', 'RX Final',
-  'Amplitude de Acomodação', 'Afinamento', 'DX (Diagnóstico)',
-  'Flexibilidade e Facilidade de Acomodação', 'Adição', 'PPC',
-  'Reflexos Pupilares', 'Reservas Fusionais', 'Subjetivo', 'Teste Ambulatorial',
-].map((nome, i) => ({ key: `secao_${i + 1}`, nome, ativo: true }));
+// A lista das avaliações fica em EscolherAvaliacoes.tsx (a mesma usada no botão Avaliações da tela da consulta).
 
 const PLACEHOLDERS_RODAPE = ['{profissional.nome}', '{profissional.conselho}', '{clinica.cidade}', '{dia}', '{mes}', '{ano}'];
 

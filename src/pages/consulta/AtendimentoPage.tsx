@@ -9,6 +9,7 @@ import {
   Paperclip, Upload, Plus, X as XIcon
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import EscolherAvaliacoes, { SECAO_KEY_MAP } from './EscolherAvaliacoes';
 import { abrirDocumentoImprimivel, getCabecalhoLoja, tintColor, CABECALHO_COR_PADRAO, type DadosLoja } from '../../utils/printDoc';
 import {
   type Section, type Accordion,
@@ -191,13 +192,6 @@ export default function AtendimentoPage() {
 
   useEffect(() => {
     if (!tenantId) return;
-    const SECAO_KEY_MAP: Record<string, Accordion | null> = {
-      secao_1: 'anamnese', secao_2: 'ult_prescricao', secao_3: 'acuidade', secao_4: 'biomicroscopia',
-      secao_5: 'ceratometria', secao_6: 'tonometria', secao_7: 'forometria', secao_8: 'oftalmoscopia',
-      secao_9: 'retin_din', secao_10: 'retin_est', secao_11: 'aval_motora', secao_12: 'rx_final',
-      secao_13: 'amplitude', secao_14: 'afinamento', secao_15: 'dx', secao_16: 'flexibilidade', secao_17: 'adicao',
-      secao_18: 'ppc', secao_19: 'reflexos', secao_20: 'reservas', secao_21: 'subjetivo', secao_22: 'ambulatorial',
-    };
     supabase.from('clinic_settings').select('ficha_layout').eq('tenant_id', tenantId).maybeSingle()
       .then(({ data }) => {
         const fl = (data as any)?.ficha_layout;
@@ -1210,6 +1204,7 @@ export default function AtendimentoPage() {
               <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <h3 style={{ margin: 0, fontSize: 15, display: 'flex', alignItems: 'center', gap: 8 }}><Eye size={16} /> Prescrição para Óculos</h3>
                 <div style={{ display: 'flex', gap: 8 }}>
+                  {tenantId && <EscolherAvaliacoes tenantId={tenantId} aoSalvar={ordem => setSecaoOrder(ordem as Accordion[])} />}
                   <button className="btn btn-secondary" onClick={handlePrint} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}><Printer size={13} /> Imprimir</button>
                   <button className="btn btn-primary" onClick={() => handleSave()} disabled={saving} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}><Save size={13} /> {saving ? 'Salvando...' : 'Salvar'}</button>
                 </div>
