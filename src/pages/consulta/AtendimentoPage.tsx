@@ -9,6 +9,8 @@ import {
   Paperclip, Upload, Plus, X as XIcon
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { bloco, linhas, tabela, htmlExames, CSS_FICHA_PAGINAS, PAGINAR_FICHA, TONO_TECNICAS, TONO_PADRAO } from './fichaExames';
+import { carregarFormasPagamento, comFormaAtual } from './formasPagamento';
 import EscolherAvaliacoes, { SECAO_KEY_MAP } from './EscolherAvaliacoes';
 import { abrirDocumentoImprimivel, getCabecalhoLoja, tintColor, CABECALHO_COR_PADRAO, type DadosLoja } from '../../utils/printDoc';
 import {
@@ -82,6 +84,10 @@ export default function AtendimentoPage() {
   const setBioField = (f: string, v: string) => setBio(p => ({ ...p, [f]: v }));
   const [cerat, setCerat] = useState({ od: '', oe: '', miras: '' });
   const [tono, setTono] = useState({ od: '', oe: '', hora: '' });
+  // Tipo da tonometria (era fixo em Transpalpebral). 'Outro' abre um campo para escrever a tecnica.
+  const [tonoTecnica, setTonoTecnica] = useState(TONO_PADRAO);
+  const [tonoOutra, setTonoOutra] = useState('');
+  const tonoTecnicaFinal = tonoTecnica === 'Outro' ? (tonoOutra.trim() || 'Outro') : tonoTecnica;
   const [foro, setForo] = useState({ tecnica: '', longe_sc: '', longe_cc: '', cm40_sc: '', cm40_cc: '', cm20_sc: '', cm20_cc: '' });
   const [oftal, setOftal] = useState<Record<string, string>>({});
   const setOftalField = (f: string, v: string) => setOftal(p => ({ ...p, [f]: v }));
@@ -211,8 +217,7 @@ export default function AtendimentoPage() {
 
   useEffect(() => {
     if (!tenantId) return;
-    supabase.from('clinic_payment_methods').select('id,nome').eq('tenant_id', tenantId).eq('ativo', true).order('nome')
-      .then(({ data }) => setPaymentMethods(data || []));
+    carregarFormasPagamento(tenantId).then(setPaymentMethods);
   }, [tenantId]);
 
   useEffect(() => {
@@ -338,6 +343,10 @@ export default function AtendimentoPage() {
     });
     setCerat({ od: inp(d.cerat_od), oe: inp(d.cerat_oe), miras: inp(d.cerat_miras) });
     setTono({ od: inp(d.tono_od), oe: inp(d.tono_oe), hora: inp(d.tono_hora) });
+    const tecnica = inp(d.tono_tecnica) || TONO_PADRAO;
+    const daLista = TONO_TECNICAS.includes(tecnica);
+    setTonoTecnica(daLista ? tecnica : 'Outro');
+    setTonoOutra(daLista || tecnica === 'Outro' ? '' : tecnica);
     setForo({ tecnica: inp(d.foro_tecnica), longe_sc: inp(d.foro_longe_sc), longe_cc: inp(d.foro_longe_cc), cm40_sc: inp(d.foro_40cm_sc), cm40_cc: inp(d.foro_40cm_cc), cm20_sc: inp(d.foro_20cm_sc), cm20_cc: inp(d.foro_20cm_cc) });
     setOftal({ bruckner: inp(d.oftal_bruckner), papila_od: inp(d.oftal_papila_od), papila_oe: inp(d.oftal_papila_oe), escavacao_od: inp(d.oftal_escavacao_od), escavacao_oe: inp(d.oftal_escavacao_oe), macula_od: inp(d.oftal_macula_od), macula_oe: inp(d.oftal_macula_oe), fixacao_od: inp(d.oftal_fixacao_od), fixacao_oe: inp(d.oftal_fixacao_oe), cor_od: inp(d.oftal_cor_od), cor_oe: inp(d.oftal_cor_oe), relacao_od: inp(d.oftal_relacao_od), relacao_oe: inp(d.oftal_relacao_oe), obs_od: inp(d.oftal_obs_od), obs_oe: inp(d.oftal_obs_oe) });
     setReflex({
@@ -745,6 +754,7 @@ export default function AtendimentoPage() {
     bio_obs_od: bio.obs_od||null, bio_obs_oe: bio.obs_oe||null,
     cerat_od: cerat.od||null, cerat_oe: cerat.oe||null, cerat_miras: cerat.miras||null,
     tono_od: tono.od||null, tono_oe: tono.oe||null, tono_hora: tono.hora||null,
+    tono_tecnica: (tono.od || tono.oe || tono.hora) ? tonoTecnicaFinal : null,
     foro_tecnica: foro.tecnica||null, foro_longe_sc: foro.longe_sc||null, foro_longe_cc: foro.longe_cc||null,
     foro_40cm_sc: foro.cm40_sc||null, foro_40cm_cc: foro.cm40_cc||null,
     foro_20cm_sc: foro.cm20_sc||null, foro_20cm_cc: foro.cm20_cc||null,
@@ -885,12 +895,11 @@ export default function AtendimentoPage() {
     const validade = date ? new Date(new Date(date+'T12:00:00').setFullYear(new Date(date+'T12:00:00').getFullYear()+1)).toLocaleDateString('pt-BR') : '—';
 
     const secao = (titulo: string) => `<div class="secao">${titulo}</div>`;
-    const linha = (label: string, valor: string) => valor ? `<tr><td class="lbl">${label}</td><td>${valor}</td></tr>` : '';
-    const checks = (arr: string[]) => arr?.length ? arr.join(', ') : '—';
 
     const css = `
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: Arial, sans-serif; padding: 28px; color: #111; font-size: 12px; }
+        body { font-family: Arial, sans-serif; color: #111; font-size: 12px; }
+        ${CSS_FICHA_PAGINAS}
         h1 { text-align: center; font-size: 13px; font-weight: 800; letter-spacing: 0.1em; color: #888; margin-bottom: 14px; }
         .cabecalho { text-align: center; font-size: 12px; color: #444; margin-bottom: 16px; border-bottom: 2px solid #ddd; padding-bottom: 10px; }
         .secao { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; background: ${corDocClara}; color: ${corDoc}; padding: 5px 10px; margin: 14px 0 6px; border-left: 4px solid ${corDoc}; }
@@ -908,6 +917,7 @@ export default function AtendimentoPage() {
       `;
 
     const body = `
+      <div class="print-page">
       ${getCabecalhoLoja(clinicaBranding)}
       <h1>FICHA CLÍNICA — OPTOMETRIA</h1>
       <div class="cabecalho">
@@ -917,50 +927,20 @@ export default function AtendimentoPage() {
         Receita válida até: <strong>${validade}</strong>
       </div>
 
-      ${secao('Anamnese')}
-      <table>
-        ${queixa ? linha('Queixa Principal', queixa) : ''}
-        ${ultExameData ? linha('Último Exame', new Date(ultExameData+'T12:00:00').toLocaleDateString('pt-BR')) : ''}
-        ${sintomas?.length ? linha('Sintomas', checks(sintomas)) : ''}
-        ${doencasOculares?.length ? linha('Doenças Oculares', checks(doencasOculares)) : ''}
-        ${doencasSistemicas?.length ? linha('Doenças Sistêmicas', checks(doencasSistemicas)) : ''}
-        ${medicamentos?.length ? linha('Medicamentos', checks(medicamentos)) : ''}
-        ${antFamiliares?.length ? linha('Antec. Familiares', checks(antFamiliares)) : ''}
-        ${linha('Usa Óculos', usaOculos ? 'Sim' : 'Não')}
-        ${linha('Usa Lente de Contato', usaLC ? 'Sim' : 'Não')}
-        ${anamneseObs ? linha('Observações', anamneseObs) : ''}
-      </table>
+      ${bloco('Anamnese', linhas([
+        ['Queixa Principal', queixa],
+        ['Último Exame', ultExameData ? new Date(ultExameData+'T12:00:00').toLocaleDateString('pt-BR') : ''],
+        ['Sintomas', sintomas.join(', ')], ['Doenças Oculares', doencasOculares.join(', ')],
+        ['Doenças Sistêmicas', doencasSistemicas.join(', ')], ['Medicamentos', medicamentos.join(', ')],
+        ['Antec. Familiares', antFamiliares.join(', ')],
+        ['Usa Óculos', usaOculos ? 'Sim' : 'Não'], ['Usa Lente de Contato', usaLC ? 'Sim' : 'Não'],
+        ['Observações', anamneseObs],
+      ]))}
 
-      ${secao('Acuidade Visual')}
-      <table>
-        <tr><th></th><th colspan="3">VL</th><th colspan="2">VP</th><th colspan="2">PH</th></tr>
-        <tr><th></th><th>OD</th><th>OE</th><th>AO</th><th>OD</th><th>OE</th><th>OD</th><th>OE</th></tr>
-        <tr>
-          <td class="lbl">S/C</td>
-          <td>${av.sc_od_vl||'—'}</td><td>${av.sc_oe_vl||'—'}</td><td>${av.sc_ao_vl||'—'}</td>
-          <td>${av.sc_od_vp||'—'}</td><td>${av.sc_oe_vp||'—'}</td>
-          <td>${av.ph_od||'—'}</td><td>${av.ph_oe||'—'}</td>
-        </tr>
-        <tr>
-          <td class="lbl">C/C</td>
-          <td>${av.cc_od_vl||'—'}</td><td>${av.cc_oe_vl||'—'}</td><td>${av.cc_ao_vl||'—'}</td>
-          <td>${av.cc_od_vp||'—'}</td><td>${av.cc_oe_vp||'—'}</td>
-          <td>—</td><td>—</td>
-        </tr>
-      </table>
+      ${htmlExames({ ultRx, av, bio, cerat, tono, tonoTecnica: tonoTecnicaFinal, foro, oftal, reflex, motor, ppc, reservas,
+        subjOd, subjOe, subjObs, afin, adic, ampl, flex, ambul, retinDin, retinEst })}
 
-      ${secao('Tonometria & Ceratometria')}
-      <div class="grid2">
-        <div class="box">
-          <div class="box-label">Tonometria (Transpalpebral)</div>
-          OD: ${tono.od||'—'} &nbsp;|&nbsp; OE: ${tono.oe||'—'} &nbsp;|&nbsp; Hora: ${tono.hora||'—'}
-        </div>
-        <div class="box">
-          <div class="box-label">Ceratometria (AutoRefratômetro)</div>
-          OD: ${cerat.od||'—'} &nbsp;|&nbsp; OE: ${cerat.oe||'—'} &nbsp;|&nbsp; Miras: ${cerat.miras||'—'}
-        </div>
-      </div>
-
+      ${[...Object.values(rxOd), ...Object.values(rxOe), rxAdicao].some(v => v) ? `<div class="bloco">
       ${secao('RX Final — Prescrição para Óculos')}
       <table class="rx-table">
         <tr><th></th><th>Esférico</th><th>Cilíndrico</th><th>Eixo</th><th>AV</th><th>Prisma</th><th>DNP</th></tr>
@@ -976,11 +956,19 @@ export default function AtendimentoPage() {
         </tr>
         ${rxAdicao ? `<tr><td class="rx-label">Adição</td><td colspan="6">${rxAdicao}</td></tr>` : ''}
       </table>
+      </div>` : ''}
 
-      <div class="footer">
+      ${bloco('Prescrição de Lentes de Contato',
+        tabela(['Esférico', 'Cilíndrico', 'Eixo', 'AV'], [['OD', lcOd.ESF, lcOd.CIL, lcOd.EIXO, lcOd.AV], ['OE', lcOe.ESF, lcOe.CIL, lcOe.EIXO, lcOe.AV]])
+        + linhas([['Lente', lcLente], ['Observações', lcObs]]))}
+      ${bloco('Diagnóstico e Conduta', linhas([['Refrativo', dxRefrativo], ['Motor', dxMotor], ['Ocular', dxOcular],
+        ['Conduta', dxConduta.join(', ')], ['Controle', dxControle], ['Obs.', dxObs]]))}
+
+      <div class="bloco"><div class="footer">
         <div class="assinatura"></div>
         <div style="font-weight:700">${prof}</div>
         <div style="font-size:11px;color:#555;margin-top:2px">Optometrista</div>
+      </div></div>
       </div>
     `;
 
@@ -990,6 +978,7 @@ export default function AtendimentoPage() {
       filename: 'ficha-clinica-' + slug + '.pdf',
       css,
       body,
+      extraScripts: PAGINAR_FICHA,
       windowFeatures: 'width=800,height=1000',
     });
   };
@@ -1335,8 +1324,13 @@ export default function AtendimentoPage() {
               </AccordionSection>
 
               <AccordionSection id="tonometria" label="Tonometria" open={open.tonometria} toggle={toggle} order={secOrder('tonometria')} hidden={!secVisible('tonometria')}>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>Técnica: Transpalpebral</div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
+                  <Field label="Tipo de tonometria">
+                    <select className="form-input" value={tonoTecnica} onChange={e => setTonoTecnica(e.target.value)}>
+                      {[...TONO_TECNICAS, 'Outro'].map(t => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                  </Field>
+                  {tonoTecnica === 'Outro' && <Field label="Qual?"><FInput value={tonoOutra} onChange={setTonoOutra} placeholder="Nome da técnica" /></Field>}
                   <Field label="OD"><FInput value={tono.od} onChange={(v:string)=>setTono(p=>({...p,od:v}))} /></Field>
                   <Field label="OE"><FInput value={tono.oe} onChange={(v:string)=>setTono(p=>({...p,oe:v}))} /></Field>
                   <Field label="Hora"><FInput value={tono.hora} onChange={(v:string)=>setTono(p=>({...p,hora:v}))} /></Field>
@@ -1690,7 +1684,7 @@ export default function AtendimentoPage() {
                   <Field label="Forma de pagamento">
                     <select className="form-input" value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}>
                       <option value="">Selecione...</option>
-                      {paymentMethods.map(p => <option key={p.id} value={p.nome}>{p.nome}</option>)}
+                      {comFormaAtual(paymentMethods, paymentMethod).map(p => <option key={p.id} value={p.nome}>{p.nome}</option>)}
                     </select>
                   </Field>
                   <Field label="Cidade">

@@ -862,3 +862,19 @@ MRR (Ativos) corrigido de R$ 550,00 para R$ 770,00.
   parcela em aberto MAIS ANTIGA do cliente (crediario_parcelas com crediario!inner(customer_id)). "Enviar e voltar a
   cobranca" manda por whatsapp-manage send_reply e marca a resposta como nao_pago; se o envio falhar, pergunta se marca
   mesmo assim. Testado na tela sem enviar.
+
+## Sessao 30/11/2026 - Consultas: pedidos do Marcos Nain (The Opto, so consultorio) - valem para todas as contas
+- Ficha Clinica impressa (AtendimentoPage.handlePrint): sai TUDO que foi preenchido (src/pages/consulta/fichaExames.ts,
+  htmlExames; campo em branco fica de fora). Cada exame e um div.bloco e PAGINAR_FICHA (extraScripts) divide em folhas A4
+  (.print-page) - sem isso o "Baixar PDF" espremeria tudo em 1 pagina. Exame novo na tela = incluir tambem no htmlExames.
+- Tonometria: lista de tipos (Transpalpebral, Goldmann, Sopro, iCare, Outro = texto livre). Coluna nova
+  consultations.tono_tecnica (migrations/20261130_consulta_tono_tecnica.sql, APLICADA em 30/11); vazio = Transpalpebral.
+- Formas de pagamento (formasPagamento.ts): sem nenhuma ATIVA em clinic_payment_methods, mostra Dinheiro/Pix/Debito/Credito
+  (nao grava nada); com alguma ativa, so as da clinica. Ajustes ganhou o tipo Debito, que depende de
+  migrations/20261130_formas_pagamento_debito.sql (CHECK do banco so aceitava dinheiro/pix/credito) - APLICADA
+  em 30/11 com o OK do Carlos.
+- Foto do paciente (FotoPaciente.tsx: Camera/Importar, reduz para 600px JPEG antes de gravar em customers.photo_url) em
+  Nova Consulta > Cadastrar novo e em Pacientes > ficha > Editar dados. A tela Clientes nao aparece para so consultorio.
+- Testado em 30/11 na Castanho com o cliente TESTE: tipo da tonometria salva e reabre (lista e "Outro"), ficha real com 19
+  secoes = 4 folhas no PDF, foto salva/reabre/remove na ficha, formas padrao sem cadastro. Na Castanho so aparece
+  "Pix na consulta" (unica forma ativa dela) e Tonometria/Biomicroscopia estao desligadas em Avaliacoes.

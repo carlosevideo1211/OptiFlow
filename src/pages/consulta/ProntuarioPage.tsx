@@ -412,6 +412,7 @@ export default function ProntuarioPage() {
                       <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 6 }}>Tonometria</div>
                       <div style={{ fontSize: 12, marginBottom: 3 }}><span style={{ color: 'var(--text-muted)' }}>OD: </span>{c.tono_od || '—'}</div>
                       <div style={{ fontSize: 12, marginBottom: 3 }}><span style={{ color: 'var(--text-muted)' }}>OE: </span>{c.tono_oe || '—'}</div>
+                      {c.tono_tecnica && <div style={{ fontSize: 12, marginBottom: 3 }}><span style={{ color: 'var(--text-muted)' }}>Tipo: </span>{c.tono_tecnica}</div>}
                       {c.tono_hora && <div style={{ fontSize: 12 }}><span style={{ color: 'var(--text-muted)' }}>Hora: </span>{c.tono_hora}</div>}
                     </div>
                   )}

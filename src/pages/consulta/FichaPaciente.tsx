@@ -11,6 +11,7 @@ import toast from 'react-hot-toast';
 // Achado 1 da auditoria: "hoje" precisa ser calculado em horario LOCAL, nao
 // via toISOString() (que converte pra UTC e adianta o dia a partir de ~20h
 // em Manaus). toLocalDateStr() ja existe em crediarioTypes.ts.
+import FotoPaciente, { AvatarPaciente } from './FotoPaciente';
 import { toLocalDateStr } from '../crediario/crediarioTypes';
 
 interface Props {
@@ -133,7 +134,8 @@ export default function FichaPaciente({ customerId, onBack }: Props) {
       name: editForm.name, cpf: editForm.cpf, phone: editForm.phone, whatsapp: editForm.whatsapp,
       email: editForm.email, birth_date: editForm.birth_date || null,
       address: editForm.address, city: editForm.city, state: editForm.state,
-    }).eq('id', customer.id);
+      photo_url: editForm.photo_url || null,
+    }).eq('id', customer.id).eq('tenant_id', tenantId);
     setSaving(false);
     if (error) { toast.error('Erro ao salvar: ' + error.message); return; }
     toast.success('Dados atualizados!');
@@ -189,9 +191,7 @@ export default function FichaPaciente({ customerId, onBack }: Props) {
 
       <div className="card" style={{ padding:20, marginBottom:16 }}>
         <div style={{ display:'flex', gap:16, alignItems:'flex-start' }}>
-          <div style={{ width:56, height:56, borderRadius:'50%', background:'linear-gradient(135deg,#6366f1,#06b6d4)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:18, fontWeight:800, color:'white', flexShrink:0 }}>
-            {(customer.name || '?').slice(0, 2).toUpperCase()}
-          </div>
+          <AvatarPaciente nome={customer.name} foto={customer.photo_url} />
           <div style={{ flex:1 }}>
             <div style={{ fontSize:18, fontWeight:700, marginBottom:2 }}>{customer.name}</div>
             <div style={{ fontSize:12, color:'var(--text-muted)' }}>
@@ -339,6 +339,9 @@ export default function FichaPaciente({ customerId, onBack }: Props) {
               <button onClick={() => setShowEdit(false)}><X size={18}/></button>
             </div>
             <div className="modal-body" style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12 }}>
+              <div style={{ gridColumn:'1/-1' }}>
+                <FotoPaciente nome={editForm.name} foto={editForm.photo_url} onChange={foto => setEditForm(f => ({ ...f, photo_url: foto }))} />
+              </div>
               <div style={{ gridColumn:'1/-1' }}>
                 <label className="form-label">Nome</label>
                 <input className="form-input" value={editForm.name || ''} onChange={e => setEditForm(f => ({ ...f, name: e.target.value }))}/>

@@ -1,4 +1,6 @@
 import { useState, useEffect } from 'react';
+import { carregarFormasPagamento } from './formasPagamento';
+import FotoPaciente from './FotoPaciente';
 import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../lib/supabase';
 import { fetchAllRows } from '../../lib/fetchAll';
@@ -42,6 +44,7 @@ export default function NovaConsultaModal({ onClose, onSaved, clienteInicial }: 
   const [novoNome, setNovoNome] = useState('');
   const [novoNascimento, setNovoNascimento] = useState('');
   const [novoTelefone, setNovoTelefone] = useState('');
+  const [novaFoto, setNovaFoto] = useState('');
 
   // ── Profissional ──
   const [professionals, setProfessionals] = useState<Professional[]>([]);
@@ -68,8 +71,7 @@ export default function NovaConsultaModal({ onClose, onSaved, clienteInicial }: 
       .then(({ data }) => setProfessionals((data as Professional[]) || []));
     supabase.from('partnerships').select('id,name,commission_percent').eq('tenant_id', tenantId).eq('active', true).order('name')
       .then(({ data }) => setPartnerships((data as Partnership[]) || []));
-    supabase.from('clinic_payment_methods').select('id,nome').eq('tenant_id', tenantId).eq('ativo', true).order('nome')
-      .then(({ data }) => setPaymentMethods((data as { id: string; nome: string }[]) || []));
+    carregarFormasPagamento(tenantId).then(setPaymentMethods);
   }, [tenantId]);
 
   const filtered = customers.filter(c => !search || norm(c.name).includes(norm(search)));
@@ -112,7 +114,7 @@ export default function NovaConsultaModal({ onClose, onSaved, clienteInicial }: 
       if (pacienteMode === 'novo') {
         const { data: novo, error: custErr } = await supabase.from('customers').insert([{
           tenant_id: tenantId, name: novoNome.trim(),
-          birth_date: novoNascimento || null, phone: novoTelefone || null, active: true,
+          birth_date: novoNascimento || null, phone: novoTelefone || null, photo_url: novaFoto || null, active: true,
         }]).select().single();
         if (custErr) throw custErr;
         customerId = novo.id;
@@ -228,6 +230,7 @@ export default function NovaConsultaModal({ onClose, onSaved, clienteInicial }: 
                 )
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <FotoPaciente nome={novoNome} foto={novaFoto} onChange={setNovaFoto} />
                   <div className="form-group">
                     <label className="form-label">Nome *</label>
                     <input className="form-input" value={novoNome} onChange={e => setNovoNome(e.target.value)} placeholder="Nome completo" />

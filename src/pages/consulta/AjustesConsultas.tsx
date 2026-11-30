@@ -187,6 +187,7 @@ function IconBtn({ onClick, color, title, children }: any) {
 const TIPOS_PAGAMENTO: ExtraOption[] = [
   { value: 'dinheiro', label: 'Dinheiro' },
   { value: 'pix', label: 'PIX' },
+  { value: 'debito', label: 'Débito' },
   { value: 'credito', label: 'Crédito' },
 ];
 const TIPOS_CATEGORIA: ExtraOption[] = [
@@ -234,7 +235,7 @@ export default function AjustesConsultas() {
             hint="Onde o dinheiro das consultas entra e sai (separado do Financeiro da loja)."
             table="clinic_accounts" fields={{ name: 'nome', active: 'ativo' }} />
           <CrudList icon={CreditCard} color="#6366f1" title="Tipos de Pagamento"
-            hint="Valores batendo com financial_transactions.payment_method da loja."
+            hint="Sem nenhum cadastrado, a consulta mostra Dinheiro, Pix, Débito e Crédito. Ao cadastrar, aparecem só os seus."
             table="clinic_payment_methods" fields={{ name: 'nome', active: 'ativo' }}
             extraField={{ column: 'tipo', options: TIPOS_PAGAMENTO }} />
           <CrudList icon={TrendingUp} color="#22c55e" title="Categorias Financeiras"
