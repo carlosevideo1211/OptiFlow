@@ -146,6 +146,16 @@ async function montar(tenant: string, desde: string) {
       `&tenant_id=eq.${tenant}&status=eq.pago&crediario_parcela_id=is.null` +
       `&or=(paid_at.gte.${desdeUTC},and(paid_at.is.null,due_date.gte.${desde}))`,
   );
+  // Em quantas vezes foi a venda no crédito (o lançamento só traz "Venda #N"): o Centofin usa para a taxa da maquininha.
+  // Só vale quando o valor é o da venda (a entrada paga no cartão não é parcelada).
+  const credito = new Map((await todas(
+    `sales?select=sale_number,total,installments&tenant_id=eq.${tenant}&payment_method=eq.credito` +
+      `&status=neq.cancelada&created_at=gte.${desdeUTC}`,
+  )).map((v: any) => [String(v.sale_number), v]));
+  const parcelasCartao = (f: any): number => {
+    const v: any = f.payment_method === "credito" ? credito.get(/^Venda #(\d+)/.exec(f.description || "")?.[1] || "") : null;
+    return v && Math.abs(Number(v.total || 0) - Number(f.amount || 0)) < 0.01 ? Number(v.installments || 1) : 0;
+  };
   const CARNE = `crediario(id,customer_id,customer_name,installments,status,created_at,customers(phone,whatsapp))`;
   const pagas = await todas(
     `crediario_parcelas?select=id,installment_number,amount,paid_amount,paid_at,due_date,payment_method,status,` +
@@ -173,6 +183,7 @@ async function montar(tenant: string, desde: string) {
       ext_id: `ft:${f.id}`, tipo: saida ? "saida" : "entrada", valor,
       data: diaManaus(f.paid_at) || f.due_date, descricao: f.description || "",
       categoria: saida ? (f.category || "Outros") : "Vendas", forma: f.payment_method || "",
+      parcelas: saida ? 0 : parcelasCartao(f),
     });
   }
   // Envios do estoque do LABORATÓRIO para a própria loja (20/11/2026): cada envio vira a despesa "Reposição de lentes"
