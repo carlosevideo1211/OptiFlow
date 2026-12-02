@@ -103,13 +103,13 @@ async function montar(tenant: string, desde: string) {
     const v: any = f.payment_method === "credito" ? credito.get(/^Venda #(\d+)/.exec(f.description || "")?.[1] || "") : null;
     return v && Math.abs(Number(v.total || 0) - Number(f.amount || 0)) < 0.01 ? Number(v.installments || 1) : 0;
   };
-  const CARNE = `crediario(id,customer_id,customer_name,installments,status,created_at,customers(phone,whatsapp))`;
+  const CARNE = `crediario(id,customer_id,customer_name,installments,status,created_at,notes,customers(phone,whatsapp))`;
   const pagas = await todas(
     `crediario_parcelas?select=id,installment_number,amount,paid_amount,paid_at,due_date,payment_method,status,` +
       `${CARNE}&tenant_id=eq.${tenant}&paid_at=gte.${desdeUTC}`,
   );
   const carnes = await todas(
-    `crediario?select=id,customer_id,customer_name,installments,status,created_at,customers(phone,whatsapp),` +
+    `crediario?select=id,customer_id,customer_name,installments,status,created_at,notes,customers(phone,whatsapp),` +
       `crediario_parcelas(id,installment_number,amount,due_date,paid_at,status)` +
       `&tenant_id=eq.${tenant}&created_at=gte.${desdeUTC}`,
   );
@@ -152,13 +152,16 @@ async function montar(tenant: string, desde: string) {
   const addParcela = (p: any, c: any) => {
     if (!c || c.status === "cancelado" || p.status === "cancelado" || vistas.has(p.id) || !p.due_date) return;
     vistas.add(p.id);
+    // Renegociação (02/12/2026, pedido do Carlos): o carnê novo troca a dívida de uma venda que já contou no mês dela.
+    // Não é venda nova: vai sem data de venda, e o Simples (competência) não soma de novo. A cobrança continua igual.
+    const reneg = /^renegocia/i.test(String(c.notes || "").trim());
     parcelas.push({
       ext_id: p.id, grupo: c.id, cliente_ext: c.customer_id || c.customer_name, cliente_nome: c.customer_name || "Cliente",
       telefone: (c.customers && (c.customers.whatsapp || c.customers.phone)) || "",
       numero: p.installment_number, total_parcelas: c.installments || (c.crediario_parcelas || []).length || 1,
       valor: Number(p.amount || 0), vencimento: p.due_date, pago_em: diaManaus(p.paid_at),
-      venda_data: diaManaus(c.created_at),  // data da venda: base do regime de competência no Simples
-      descricao: "Carnê (OptiFlow)",
+      venda_data: reneg ? "" : diaManaus(c.created_at),  // data da venda: base do regime de competência no Simples
+      descricao: reneg ? "Carnê renegociado (OptiFlow)" : "Carnê (OptiFlow)",
     });
   };
   for (const c of carnes) for (const p of c.crediario_parcelas || []) addParcela(p, c);
