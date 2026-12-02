@@ -13,17 +13,14 @@
 // O Centofin grava pelo id (reenviar nao duplica) e apaga o que sumiu daqui.
 // Teste sem enviar: ?simular=1&tenant=<id>  |  so uma loja: ?tenant=<id>
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { diaManaus, montarItensPuro } from "./itens.ts";
 
 const SUPABASE_URL = "https://fkwamdnstrbvgheosalz.supabase.co";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const CRON_SECRET = Deno.env.get("CRON_SECRET") || "";
 const H = { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` };
 
-// Datas no horario de Manaus (UTC-4, sem horario de verao).
-function diaManaus(ts: string | null): string {
-  if (!ts) return "";
-  return new Date(new Date(ts).getTime() - 4 * 3600e3).toISOString().slice(0, 10);
-}
+// Datas no horario de Manaus (UTC-4, sem horario de verao): diaManaus vem de itens.ts.
 function inicioDoMesManaus(): string {
   return diaManaus(new Date().toISOString()).slice(0, 8) + "01";
 }
@@ -56,25 +53,6 @@ const LOJAS_COM_ITENS = new Set(["2ca58112-4498-4dfa-b6d1-550630d5c4a4"]);
 // Custo da armação que sai de brinde em cada óculos (promoção da loja). Castanho: R$ 50 (Carlos, 13/11/2026).
 const ARMACAO_BRINDE: Record<string, number> = { "2ca58112-4498-4dfa-b6d1-550630d5c4a4": 50 };
 
-const CATEGORIAS: Record<string, string> = {
-  armacao: "Armação", armacoes: "Armação", lente: "Lentes", lentes: "Lentes", lente_de_grau: "Lentes", lentes_de_grau: "Lentes", oculos_sol: "Óculos de sol",
-  oculos_de_sol: "Óculos de sol", solar: "Óculos de sol", lente_contato: "Lente de contato", lentes_contato: "Lente de contato",
-  acessorio: "Acessórios", acessorios: "Acessórios", servico: "Serviços", servicos: "Serviços", estojo: "Acessórios",
-};
-function categoria(cat: string, descricao: string): string {
-  const k = String(cat || "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z]+/g, "_").replace(/^_|_$/g, "");
-  const d = String(descricao || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  // lente cadastrada na categoria "Arma\u00e7\u00e3o" por engano (ex.: "vs poly", "VS poly foto blue" na Castanho)
-  if ((k === "armacao" || k === "armacoes") && /^(vs|mf|bf)\b|lente|poly|foto|blu/.test(d)) return "Lentes";
-  if (k) return CATEGORIAS[k] || (cat.charAt(0).toUpperCase() + cat.slice(1));
-  if (/contato/.test(d)) return "Lente de contato";
-  if (/lente|mult|bifoc|antirref|visao simples|policarb|poly|foto|blue|blu\b|transition|cr ?39|\bvs\b|\bmf\b|\bar\b/.test(d)) return "Lentes";
-  if (/arma[cç]|aro /.test(d)) return "Armação";
-  if (/sol/.test(d)) return "Óculos de sol";
-  if (/conserto|ajuste|solda|consulta|exame/.test(d)) return "Serviços";
-  return "Outros";
-}
-
 async function emLotes(base: string, campo: string, ids: string[]): Promise<any[]> {
   const out: any[] = [];
   for (let i = 0; i < ids.length; i += 120) {
@@ -87,56 +65,25 @@ async function montarItens(tenant: string, itensDesde: string) {
   const desdeUTC = `${itensDesde}T04:00:00Z`;
   const prods = await todas(`products?select=id,name,category,cost_price&tenant_id=eq.${tenant}`);
   const P = new Map(prods.map((p: any) => [p.id, p]));
+  // total e entrada: o que o cliente pagou de verdade (preço cheio − desconto = total + entrada), dividido entre os itens
   const vendas = (await todas(
-    `sales?select=id,sale_number,created_at,status,payment_method&tenant_id=eq.${tenant}&created_at=gte.${desdeUTC}`,
+    `sales?select=id,sale_number,created_at,status,payment_method,total,entrada&tenant_id=eq.${tenant}&created_at=gte.${desdeUTC}`,
   )).filter((v: any) => v.status !== "cancelada");
-  const V = new Map(vendas.map((v: any) => [v.id, v]));
-  const itensV = await emLotes(`sale_items?select=id,sale_id,product_id,description,quantity,total`, "sale_id", [...V.keys()] as string[]);
+  const itensVenda = await emLotes(`sale_items?select=id,sale_id,product_id,description,quantity,total`, "sale_id",
+    vendas.map((v: any) => v.id));
   // OS que viraram venda: os itens ja contam pela venda (nao contar duas vezes)
   const ligadas = new Set((await todas(
     `sales?select=os_id&tenant_id=eq.${tenant}&os_id=not.is.null&status=neq.cancelada`,
   )).map((v: any) => v.os_id));
+  // OS sem venda: só as ENTREGUES contam como venda (filtro em montarItensPuro)
   const oss = (await todas(
-    `service_orders?select=id,os_number,created_at,status&tenant_id=eq.${tenant}&created_at=gte.${desdeUTC}`,
-  )).filter((o: any) => o.status !== "cancelada" && !ligadas.has(o.id));
-  const O = new Map(oss.map((o: any) => [o.id, o]));
-  const itensO = await emLotes(`os_itens?select=id,os_id,product_id,descricao,quantidade,valor_total`, "os_id", [...O.keys()] as string[]);
-  const itens: any[] = [];
-  const add = (ext: string, origem: string, numero: any, criado: string, desc: string, pid: string, qtd: number, valor: number, forma: string) => {
-    const p: any = pid ? P.get(pid) : null;
-    const q = Number(qtd || 1);
-    itens.push({
-      ext_id: ext, origem, numero: String(numero ?? ""), data: diaManaus(criado), descricao: desc || "",
-      produto: p?.name || desc || "", categoria: categoria(p?.category || "", desc || p?.name || ""),
-      quantidade: q, valor: Number(valor || 0), custo: p ? Number(p.cost_price || 0) * q : 0, forma: forma || "",
-    });
-  };
-  for (const i of itensV) {
-    const v: any = V.get(i.sale_id);
-    if (v) add(`si:${i.id}`, "venda", v.sale_number, v.created_at, i.description, i.product_id, i.quantity, i.total, v.payment_method);
-  }
-  for (const i of itensO) {
-    const o: any = O.get(i.os_id);
-    if (o) add(`os:${i.id}`, "os", o.os_number, o.created_at, i.descricao, i.product_id, i.quantidade, i.valor_total, "");
-  }
-  // Armação brinde (promoção da loja: a armação sai grátis e só a lente é cobrada; custo fixo informado pelo Carlos
-  // em 13/11/2026). A armação não aparece na venda, então cada venda/OS com lente cobrada e sem armação cobrada
-  // ganha uma "Armação (brinde)" com valor 0 e o custo da armação — o lucro do Centofin passa a contar esse custo.
-  const brinde = ARMACAO_BRINDE[tenant];
-  if (brinde) {
-    const grupos = new Map<string, any[]>();
-    for (const it of itens) grupos.set(`${it.origem}:${it.numero}`, [...(grupos.get(`${it.origem}:${it.numero}`) || []), it]);
-    for (const [k, g] of grupos) {
-      const temLente = g.some((x) => x.categoria === "Lentes" && x.valor > 0);
-      const temArmacao = g.some((x) => x.categoria === "Armação" && x.valor > 0);
-      if (temLente && !temArmacao) {
-        itens.push({ ext_id: `arm:${k}`, origem: g[0].origem, numero: g[0].numero, data: g[0].data,
-          descricao: "Armação (brinde da promoção)", produto: "Armação (brinde)", categoria: "Armação",
-          quantidade: 1, valor: 0, custo: brinde, forma: g[0].forma });
-      }
-    }
-  }
-  return itens;
+    `service_orders?select=id,os_number,created_at,status,total,entrada&tenant_id=eq.${tenant}&created_at=gte.${desdeUTC}`,
+  )).filter((o: any) => o.status === "entregue" && !ligadas.has(o.id));
+  const itensOs = await emLotes(`os_itens?select=id,os_id,product_id,descricao,quantidade,valor_total`, "os_id",
+    oss.map((o: any) => o.id));
+  // Armação brinde (promoção da loja: a armação sai grátis e só a lente é cobrada; custo informado pelo Carlos em
+  // 13/11/2026 e confirmado como valor pago em 02/12/2026): uma por PAR de lente cobrado, menos as armações cobradas.
+  return montarItensPuro({ produtos: P, vendas, itensVenda, oss, itensOs, brinde: ARMACAO_BRINDE[tenant] || 0 });
 }
 
 async function montar(tenant: string, desde: string) {
@@ -186,22 +133,9 @@ async function montar(tenant: string, desde: string) {
       parcelas: saida ? 0 : parcelasCartao(f),
     });
   }
-  // Envios do estoque do LABORATÓRIO para a própria loja (20/11/2026): cada envio vira a despesa "Reposição de lentes"
-  // (Fornecedores), como fazia a antiga reposição pela foto no WhatsApp. Envio desfeito some daqui e o Centofin apaga.
-  // Só a loja Castanho (a loja da mesma conta do laboratório); os envios para a Solar não entram aqui.
-  try {
-    const envios = await todas(`lab_envios?select=id,numero,pecas,valor,created_at&tenant_id=eq.${tenant}` +
-      `&loja=eq.castanho&desfeito=eq.false&created_at=gte.${desdeUTC}`);
-    for (const e of envios) {
-      const valor = Number(e.valor || 0);
-      if (valor <= 0) continue;
-      lancamentos.push({
-        ext_id: `labenv:${e.id}`, tipo: "saida", valor, data: diaManaus(e.created_at),
-        descricao: `Reposição de lentes do laboratório (envio nº ${e.numero}, ${e.pecas} lentes)`,
-        categoria: "Fornecedores", forma: "",
-      });
-    }
-  } catch (_) { /* tabela do laboratório ainda não existe nesta base */ }
+  // Envios do laboratório para a Castanho NÃO viram gasto (02/12/2026): o laboratório é o estoque na casa do Carlos, da
+  // MESMA empresa. Levar lente de um lugar para o outro não tira dinheiro do caixa. O custo entra pela venda (itens) e o
+  // dinheiro sai quando a compra é paga. Antes (20/11) cada envio ia como despesa "Reposição de lentes" (Fornecedores).
   for (const p of pagas) {
     if (p.status === "cancelado" || !p.paid_at) continue;
     const valor = Number(p.paid_amount ?? p.amount ?? 0);
