@@ -270,7 +270,8 @@ async function aplicarEntradas(tenant: string, entradas: any[]): Promise<number[
 // Estoque geral de lentes (loja + casa) por grau, com o que saiu em 30/90 dias e o comprado fora (Etapa 3, 02/12/2026).
 // Só vai para as lojas de LOJAS_COM_ESTOQUE_GERAL: a Castanho entra depois da contagem de 21/12 (ok do Carlos).
 // Antes disso dá para ver o que iria com ?simular=1&tenant=...&estoque=1.
-const LOJAS_COM_ESTOQUE_GERAL = new Set<string>([]);
+// Castanho ligada em 03/12/2026 com o estoque do sistema (sem contagem), ok do Carlos ("Pode concluir").
+const LOJAS_COM_ESTOQUE_GERAL = new Set<string>(["2ca58112-4498-4dfa-b6d1-550630d5c4a4"]);
 async function montarEstoque(tenant: string) {
   const prods = await todas(`products?select=id,name&tenant_id=eq.${tenant}`);
   const tipos = new Map<string, string>();
