@@ -69,7 +69,7 @@ async function montarItens(tenant: string, itensDesde: string) {
   const P = new Map(prods.map((p: any) => [p.id, p]));
   // total e entrada: o que o cliente pagou de verdade (preço cheio − desconto = total + entrada), dividido entre os itens
   const vendas = (await todas(
-    `sales?select=id,sale_number,created_at,status,payment_method,total,entrada&tenant_id=eq.${tenant}&created_at=gte.${desdeUTC}`,
+    `sales?select=id,sale_number,created_at,status,payment_method,total,entrada,os_id&tenant_id=eq.${tenant}&created_at=gte.${desdeUTC}`,
   )).filter((v: any) => v.status !== "cancelada");
   const itensVenda = await emLotes(`sale_items?select=id,sale_id,product_id,description,quantity,total`, "sale_id",
     vendas.map((v: any) => v.id));
@@ -79,13 +79,28 @@ async function montarItens(tenant: string, itensDesde: string) {
   )).map((v: any) => v.os_id));
   // OS sem venda: só as ENTREGUES contam como venda (filtro em montarItensPuro)
   const oss = (await todas(
-    `service_orders?select=id,os_number,created_at,status,total,entrada&tenant_id=eq.${tenant}&created_at=gte.${desdeUTC}`,
+    `service_orders?select=id,os_number,created_at,status,total,entrada,lab_name&tenant_id=eq.${tenant}&created_at=gte.${desdeUTC}`,
   )).filter((o: any) => o.status === "entregue" && !ligadas.has(o.id));
   const itensOs = await emLotes(`os_itens?select=id,os_id,product_id,descricao,quantidade,valor_total`, "os_id",
     oss.map((o: any) => o.id));
   // Armação brinde (promoção da loja: a armação sai grátis e só a lente é cobrada; custo informado pelo Carlos em
   // 13/11/2026 e confirmado como valor pago em 02/12/2026): uma por PAR de lente cobrado, menos as armações cobradas.
-  return montarItensPuro({ produtos: P, vendas, itensVenda, oss, itensOs, brinde: ARMACAO_BRINDE[tenant] || 0 });
+  // Caixa do laboratório (Etapa 6): só para quem tem laboratório (lab_produto). Lente do fornecedor local ("Altos": OS com
+  // o laboratório que bate com lentes_fornecedor_fora, padrão "alt|elt") não passa para o laboratório.
+  const lab = await todas(`lab_produto?select=product_id,preco_par&tenant_id=eq.${tenant}`);
+  let labPreco: Map<string, number> | undefined;
+  if (lab.length) {
+    labPreco = new Map(lab.map((r: any) => [r.product_id, Number(r.preco_par || 0)]));
+    let padrao = "alt|elt";
+    try { padrao = (await todas(`lentes_fornecedor_fora?select=padrao&tenant_id=eq.${tenant}`))[0]?.padrao || padrao; } catch (_) { /* tabela ainda não existe */ }
+    const re = new RegExp(padrao, "i");
+    const labDaOs = new Map<string, string>(oss.map((o: any) => [o.id, o.lab_name || ""]));
+    const faltam = [...new Set(vendas.map((v: any) => v.os_id).filter((id: any) => id && !labDaOs.has(id)))];
+    for (const o of await emLotes(`service_orders?select=id,lab_name`, "id", faltam as string[])) labDaOs.set(o.id, o.lab_name || "");
+    for (const v of vendas) v.fora = !!v.os_id && re.test(labDaOs.get(v.os_id) || "");
+    for (const o of oss) o.fora = re.test(o.lab_name || "");
+  }
+  return montarItensPuro({ produtos: P, vendas, itensVenda, oss, itensOs, brinde: ARMACAO_BRINDE[tenant] || 0, labPreco });
 }
 
 async function montar(tenant: string, desde: string) {

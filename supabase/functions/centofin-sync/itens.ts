@@ -53,11 +53,15 @@ export interface Entrada {
   oss: any[];                            // OS sem venda: id, os_number, created_at, status, total, entrada
   itensOs: any[];                        // os_itens: id, os_id, product_id, descricao, quantidade, valor_total
   brinde?: number;                       // custo da armação de brinde (0 = a loja não tem a promoção)
+  // Caixa do laboratório (Etapa 6, 03/12/2026): preço do par de cada lente do estoque próprio (lab_produto). Com isso cada
+  // item ganha `laboratorio` = o que a venda passa para a conta do laboratório: lente própria = preço do par x qtd (nada
+  // se a lente veio do fornecedor local: venda/OS com `fora`), armação = `brinde` (R$ 50) x qtd.
+  labPreco?: Map<string, number>;
 }
 
 export function montarItensPuro(e: Entrada): any[] {
   const itens: any[] = [];
-  const grupo = (origem: string, numero: any, criado: string, forma: string, pago: number, linhas: any[]) => {
+  const grupo = (origem: string, numero: any, criado: string, forma: string, pago: number, linhas: any[], fora = false) => {
     const precos = linhas.map((l) => Number(l.total || 0));
     const valores = ratear(precos, pago);
     const g: any[] = [];
@@ -69,7 +73,12 @@ export function montarItensPuro(e: Entrada): any[] {
         produto: p?.name || l.desc || "", categoria: categoria(p?.category || "", l.desc || p?.name || ""),
         quantidade: q, valor: valores[k], custo: p ? r2(Number(p.cost_price || 0) * q) : 0, forma: forma || "",
         cobrado: precos[k] > 0,
-      };
+      } as any;
+      if (e.labPreco) {
+        const preco = l.product_id ? e.labPreco.get(l.product_id) : undefined;
+        it.laboratorio = it.categoria === "Lentes" && preco !== undefined && !fora ? r2(preco * q)
+          : it.categoria === "Armação" ? r2((e.brinde || 0) * q) : 0;
+      }
       g.push(it);
     });
     if (e.brinde) {
@@ -79,7 +88,8 @@ export function montarItensPuro(e: Entrada): any[] {
       if (falta > 0) {
         g.push({ ext_id: `arm:${origem}:${numero}`, origem, numero: String(numero ?? ""), data: diaManaus(criado),
           descricao: "Armação (brinde da promoção)", produto: "Armação (brinde)", categoria: "Armação",
-          quantidade: falta, valor: 0, custo: r2(e.brinde * falta), forma: forma || "", cobrado: false });
+          quantidade: falta, valor: 0, custo: r2(e.brinde * falta), forma: forma || "", cobrado: false,
+          ...(e.labPreco ? { laboratorio: r2(e.brinde * falta) } : {}) });
       }
     }
     for (const x of g) { delete x.cobrado; itens.push(x); }
@@ -90,7 +100,7 @@ export function montarItensPuro(e: Entrada): any[] {
     const linhas = (porVenda.get(v.id) || []).map((i: any) => ({ ext: `si:${i.id}`, product_id: i.product_id,
       desc: i.description, qtd: i.quantity, total: i.total }));
     if (linhas.length) grupo("venda", v.sale_number, v.created_at, v.payment_method,
-      Number(v.total || 0) + Number(v.entrada || 0), linhas);
+      Number(v.total || 0) + Number(v.entrada || 0), linhas, !!v.fora);
   }
   const porOs = new Map<string, any[]>();
   for (const i of e.itensOs) porOs.set(i.os_id, [...(porOs.get(i.os_id) || []), i]);
@@ -98,7 +108,7 @@ export function montarItensPuro(e: Entrada): any[] {
     if (o.status !== "entregue") continue;   // orçamento, confirmada e pronta ainda não são venda
     const linhas = (porOs.get(o.id) || []).map((i: any) => ({ ext: `os:${i.id}`, product_id: i.product_id,
       desc: i.descricao, qtd: i.quantidade, total: i.valor_total }));
-    if (linhas.length) grupo("os", o.os_number, o.created_at, "", Number(o.total || 0) + Number(o.entrada || 0), linhas);
+    if (linhas.length) grupo("os", o.os_number, o.created_at, "", Number(o.total || 0) + Number(o.entrada || 0), linhas, !!o.fora);
   }
   return itens;
 }
