@@ -276,7 +276,7 @@ async function montarEstoque(tenant: string) {
   const tipos = new Map<string, string>();
   for (const g of await todas(`lentes_grade_produto?select=product_id,tipo&tenant_id=eq.${tenant}`)) tipos.set(g.product_id, g.tipo);
   for (const g of await todas(`lab_produto?select=product_id,tipo&tenant_id=eq.${tenant}`)) if (!tipos.has(g.product_id)) tipos.set(g.product_id, g.tipo);
-  const desde = new Date(Date.now() - 90 * 864e5).toISOString();
+  const desde = new Date(Date.now() - 365 * 864e5).toISOString();
   return montarEstoquePuro({
     produtos: new Map(prods.map((p: any) => [p.id, p])), tipos,
     loja: await todas(`lentes_grade?select=product_id,esf,cil,adicao,olho,quantidade&tenant_id=eq.${tenant}`),
@@ -344,6 +344,10 @@ serve(async (req) => {
       }
       if (LOJAS_COM_ESTOQUE_GERAL.has(loja.tenant_id) || (simular && url.searchParams.get("estoque") === "1")) {
         (dados as any).estoque_lentes = await montarEstoque(loja.tenant_id);
+        // Etapa 8: desde quando há histórico de saída por grau (a estatística e a sugestão de compra dependem disso)
+        const pm = await (await fetch(`${SUPABASE_URL}/rest/v1/lentes_grade_mov?select=created_at&tenant_id=eq.${loja.tenant_id}` +
+          `&motivo=in.(os,fora)&order=created_at.asc&limit=1`, { headers: H })).json().catch(() => []);
+        (dados as any).estoque_desde = Array.isArray(pm) && pm[0] ? diaManaus(pm[0].created_at) : "";
         try { (dados as any).viagem = await montarViagemResumo(loja.tenant_id); }
         catch (e) { console.error("viagem", loja.tenant_id, e); }   // a viagem nunca derruba o envio do resto
       }

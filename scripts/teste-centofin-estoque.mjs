@@ -22,12 +22,19 @@ const r = montarEstoquePuro({
 });
 
 assert.equal(r.length, 4, JSON.stringify(r));
+// Etapa 8: mês, trimestre, semestre e ano (a saída de 100 dias atrás conta no semestre e no ano)
 const vs = r.find((l) => l.product_id === "vs");
 assert.deepEqual([vs.produto, vs.tipo, vs.loja, vs.casa, vs.geral, vs.saiu30, vs.saiu90, vs.fora90], ["Vs Foto Blu", "vs", 2, 10, 12, 2, 3, 0]);
+assert.deepEqual([vs.saiu180, vs.saiu365, vs.fora30], [4, 4, 0]);
 const mfR = r.find((l) => l.product_id === "mf" && l.olho === "R" && l.esf === 1);
 assert.deepEqual([mfR.loja, mfR.casa, mfR.geral, mfR.fora90], [-1, 0, -1, 1]);
 const mfL = r.find((l) => l.product_id === "mf" && l.olho === "L" && l.esf === 1);
 assert.deepEqual([mfL.casa, mfL.geral, mfL.saiu90], [4, 4, 0]);
 const so = r.find((l) => l.esf === 2);
 assert.deepEqual([so.geral, so.fora90], [0, 1]);
+assert.deepEqual([so.fora30, so.fora180, so.fora365], [1, 1, 1]);
+// saída de mais de 1 ano não entra
+const velho = montarEstoquePuro({ produtos, tipos, agora, loja: [], casa: [],
+  movs: [{ product_id: "vs", esf: 5, cil: 0, adicao: 0, olho: "", delta: -1, motivo: "os", created_at: dias(400) }] });
+assert.equal(velho.length, 0);
 console.log("teste-centofin-estoque: OK");
