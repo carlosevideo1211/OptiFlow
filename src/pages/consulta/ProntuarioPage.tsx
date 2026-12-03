@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../lib/supabase';
 import { ArrowLeft, Printer, User, Eye, FileText, Activity } from 'lucide-react';
 import { abrirDocumentoImprimivel } from '../../utils/printDoc';
+import { htmlConsultaCompleta, esc, CSS_FICHA_PAGINAS, PAGINAR_FICHA } from './fichaExames';
 
 function fmtRx(v: any): string {
   if (v == null || v === '') return '—';
@@ -90,7 +91,10 @@ export default function ProntuarioPage() {
     const css = `
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: Arial, sans-serif; color: #111; font-size: 12px; }
-        #__pd_content { padding: 36px; }
+        ${CSS_FICHA_PAGINAS}
+        .print-page { padding: 36px; }
+        .consulta { font-size: 12px; font-weight: 800; color: #fff; background: #333; padding: 6px 10px; margin: 22px 0 4px; }
+        td.lbl { width: 160px; text-align: left; }
         h1 { font-size: 16px; text-align: center; margin-bottom: 4px; }
         .sub { text-align: center; color: #555; font-size: 11px; margin-bottom: 20px; border-bottom: 2px solid #333; padding-bottom: 10px; }
         .secao { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; background: #f0f0f0; padding: 4px 8px; margin: 14px 0 6px; border-left: 3px solid #333; }
@@ -107,38 +111,47 @@ export default function ProntuarioPage() {
       <h1>PRONTUÁRIO DO PACIENTE</h1>
       <div class="sub">Gerado em ${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</div>
 
+      <div class="bloco">
       <div class="secao">Dados Cadastrais</div>
-      <div class="par"><span class="par-lbl">Nome:</span><strong>${c.name}</strong></div>
-      ${c.cpf ? `<div class="par"><span class="par-lbl">CPF:</span>${c.cpf}</div>` : ''}
+      <div class="par"><span class="par-lbl">Nome:</span><strong>${esc(c.name)}</strong></div>
+      ${c.cpf ? `<div class="par"><span class="par-lbl">CPF:</span>${esc(c.cpf)}</div>` : ''}
       ${c.birth_date ? `<div class="par"><span class="par-lbl">Data de Nascimento:</span>${fmtDate(c.birth_date)} (${idade(c.birth_date)})</div>` : ''}
-      ${c.phone ? `<div class="par"><span class="par-lbl">Telefone:</span>${c.phone}</div>` : ''}
-      ${c.email ? `<div class="par"><span class="par-lbl">E-mail:</span>${c.email}</div>` : ''}
-      ${c.address ? `<div class="par"><span class="par-lbl">Endereço:</span>${c.address}${c.city ? ', ' + c.city : ''}${c.state ? '/' + c.state : ''}</div>` : ''}
-      ${c.notes ? `<div class="par"><span class="par-lbl">Observações:</span>${c.notes}</div>` : ''}
+      ${c.phone ? `<div class="par"><span class="par-lbl">Telefone:</span>${esc(c.phone)}</div>` : ''}
+      ${c.whatsapp && c.whatsapp !== c.phone ? `<div class="par"><span class="par-lbl">WhatsApp:</span>${esc(c.whatsapp)}</div>` : ''}
+      ${c.email ? `<div class="par"><span class="par-lbl">E-mail:</span>${esc(c.email)}</div>` : ''}
+      ${c.address ? `<div class="par"><span class="par-lbl">Endereço:</span>${esc(c.address)}${c.city ? ', ' + esc(c.city) : ''}${c.state ? '/' + esc(c.state) : ''}</div>` : ''}
+      ${c.notes ? `<div class="par"><span class="par-lbl">Observações:</span>${esc(c.notes)}</div>` : ''}
+      </div>
 
-      ${rx ? `
+      ${rx ? `<div class="bloco">
       <div class="secao">Última Receita — ${fmtDate(rx.date)}</div>
       <table>
         <tr><th></th><th>Esférico</th><th>Cilíndrico</th><th>Eixo</th><th>AV</th><th>DNP</th></tr>
-        <tr><td class="lbl">OD</td><td>${fmtRx(rx.rx_re_esf)}</td><td>${fmtRx(rx.rx_re_cil)}</td><td>${rx.rx_re_eixo ? rx.rx_re_eixo + '°' : '—'}</td><td>${rx.rx_re_av || '—'}</td><td>${rx.rx_re_dnp || '—'}</td></tr>
-        <tr><td class="lbl">OE</td><td>${fmtRx(rx.rx_le_esf)}</td><td>${fmtRx(rx.rx_le_cil)}</td><td>${rx.rx_le_eixo ? rx.rx_le_eixo + '°' : '—'}</td><td>${rx.rx_le_av || '—'}</td><td>${rx.rx_le_dnp || '—'}</td></tr>
+        <tr><td class="lbl">OD</td><td>${fmtRx(rx.rx_re_esf)}</td><td>${fmtRx(rx.rx_re_cil)}</td><td>${rx.rx_re_eixo ? rx.rx_re_eixo + '°' : '—'}</td><td>${esc(rx.rx_re_av) || '—'}</td><td>${esc(rx.rx_re_dnp) || '—'}</td></tr>
+        <tr><td class="lbl">OE</td><td>${fmtRx(rx.rx_le_esf)}</td><td>${fmtRx(rx.rx_le_cil)}</td><td>${rx.rx_le_eixo ? rx.rx_le_eixo + '°' : '—'}</td><td>${esc(rx.rx_le_av) || '—'}</td><td>${esc(rx.rx_le_dnp) || '—'}</td></tr>
         ${rx.rx_adicao ? `<tr><td class="lbl">Adição</td><td colspan="5">${Number(rx.rx_adicao).toFixed(2).replace('.', ',')}</td></tr>` : ''}
       </table>
-      ${rx.rx_tipo_lente ? `<div class="par"><span class="par-lbl">Tipo de Lente:</span>${rx.rx_tipo_lente}</div>` : ''}
-      ` : ''}
+      ${rx.rx_tipo_lente ? `<div class="par"><span class="par-lbl">Tipo de Lente:</span>${esc(rx.rx_tipo_lente)}</div>` : ''}
+      </div>` : ''}
 
+      <div class="bloco">
       <div class="secao">Histórico de Consultas (${consultas.length})</div>
       <table>
         <tr><th>Data</th><th>Profissional</th><th>Queixa</th><th>Diagnóstico</th><th>Válida</th></tr>
         ${consultas.map(c => `
         <tr>
           <td>${fmtDate(c.date)}</td>
-          <td>${c.professional_name || '—'}</td>
-          <td style="font-size:10px">${c.queixa_principal || '—'}</td>
-          <td style="font-size:10px">${[c.dx_refrativo, c.dx_motor, c.dx_ocular].filter(Boolean).join(', ') || '—'}</td>
+          <td>${esc(c.professional_name) || '—'}</td>
+          <td style="font-size:10px">${esc(c.queixa_principal) || '—'}</td>
+          <td style="font-size:10px">${esc([c.dx_refrativo, c.dx_motor, c.dx_ocular].filter(Boolean).join(', ')) || '—'}</td>
           <td style="text-align:center">${isValida(c.date) ? '✓' : '✗'}</td>
         </tr>`).join('')}
       </table>
+      </div>
+
+      ${consultas.filter(c => c.status !== 'cancelada').map(c => `
+      <div class="bloco"><div class="consulta">Consulta de ${fmtDate(c.date)}${c.professional_name ? ' — ' + esc(c.professional_name) : ''}</div></div>
+      ${htmlConsultaCompleta(c)}`).join('')}
       </div>
     `;
 
@@ -147,6 +160,7 @@ export default function ProntuarioPage() {
       filename: `prontuario-${(c.name || 'paciente').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`,
       css,
       body,
+      extraScripts: PAGINAR_FICHA,
     });
   };
 

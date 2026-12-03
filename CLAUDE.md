@@ -878,3 +878,8 @@ MRR (Ativos) corrigido de R$ 550,00 para R$ 770,00.
 - Testado em 30/11 na Castanho com o cliente TESTE: tipo da tonometria salva e reabre (lista e "Outro"), ficha real com 19
   secoes = 4 folhas no PDF, foto salva/reabre/remove na ficha, formas padrao sem cadastro. Na Castanho so aparece
   "Pix na consulta" (unica forma ativa dela) e Tonometria/Biomicroscopia estao desligadas em Avaliacoes.
+- 03/12/2026 (Marcos Nain): "Imprimir Prontuario" (ProntuarioPage) so trazia cadastro + ultima receita + lista. Agora,
+  depois da lista, sai CADA consulta (menos canceladas, mais nova primeiro) completa: fichaExames.htmlConsultaCompleta(linha
+  do banco) = anamnese + htmlExames + RX final + "Receita (registro importado)" (campos antigos re_esf_longe..., adicao,
+  re_dnp, altura, dp, notes, das 8.768 consultas importadas) + lentes de contato + DX. Folhas A4 com PAGINAR_FICHA.
+  Testado com uma linha inventada contendo todas as colunas da tabela (so ficam de fora id/nome/profissional/status).
