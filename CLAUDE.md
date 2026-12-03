@@ -883,3 +883,6 @@ MRR (Ativos) corrigido de R$ 550,00 para R$ 770,00.
   do banco) = anamnese + htmlExames + RX final + "Receita (registro importado)" (campos antigos re_esf_longe..., adicao,
   re_dnp, altura, dp, notes, das 8.768 consultas importadas) + lentes de contato + DX. Folhas A4 com PAGINAR_FICHA.
   Testado com uma linha inventada contendo todas as colunas da tabela (so ficam de fora id/nome/profissional/status).
+- 03/12/2026: topo do atendimento (AtendimentoPage) mostra "Idade: X anos" na DATA DA CONSULTA, pela customers.birth_date
+  (passe o mouse = data de nascimento). Sem data: "sem data de nascimento"; nascimento igual/depois da consulta: "confira a
+  data de nascimento" (caso Fernando, The Opto). A idade calculada tambem preenche os documentos se o campo Idade estiver vazio.

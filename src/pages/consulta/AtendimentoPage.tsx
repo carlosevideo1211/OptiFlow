@@ -40,9 +40,14 @@ export default function AtendimentoPage() {
   useEffect(() => {
     const cid = consultation?.customer_id || newData?.customerId;
     if (!tenantId || !cid) return;
-    supabase.from('customers').select('phone,whatsapp').eq('id', cid).eq('tenant_id', tenantId).maybeSingle()
-      .then(({ data }) => setFoneCliente(String(data?.whatsapp || data?.phone || '').replace(/\D/g, '')));
+    supabase.from('customers').select('phone,whatsapp,birth_date').eq('id', cid).eq('tenant_id', tenantId).maybeSingle()
+      .then(({ data }) => {
+        setFoneCliente(String(data?.whatsapp || data?.phone || '').replace(/\D/g, ''));
+        setNascimento(data?.birth_date ? String(data.birth_date).slice(0, 10) : '');
+      });
   }, [tenantId, consultation?.customer_id]);  // eslint-disable-line react-hooks/exhaustive-deps
+  // Idade do paciente na data da consulta (pedido do Carlos, 03/12/2026), pela data de nascimento do cadastro.
+  const [nascimento, setNascimento] = useState('');
   const whatsDoc = (descricao: string) => foneCliente
     ? { whatsapp: { phone: foneCliente, customer_name: consultation?.customer_name || 'cliente', descricao } } : {};
   const [open, setOpen] = useState<Record<Accordion, boolean>>({
@@ -139,6 +144,13 @@ export default function AtendimentoPage() {
   const [docCpf, setDocCpf] = useState('');
   const [docRg, setDocRg] = useState('');
   const [docIdade, setDocIdade] = useState('');
+  const idadeAnos = (() => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(nascimento)) return null;
+    const ref = /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? date : new Date().toLocaleDateString('sv-SE');
+    const [an, mn, dn] = nascimento.split('-').map(Number), [ar, mr, dr] = ref.split('-').map(Number);
+    if (nascimento >= ref) return -1;
+    return ar - an - (mr < mn || (mr === mn && dr < dn) ? 1 : 0);
+  })();
   const [docCidade, setDocCidade] = useState('');
   const [docProfissional, setDocProfissional] = useState('');
   const [partnerships, setPartnerships] = useState<any[]>([]);
@@ -498,7 +510,7 @@ export default function AtendimentoPage() {
     const prof = docProfissional || consultation?.professional_name || user?.full_name || '';
     const cpf = docCpf || consultation?.customer_cpf || '';
     const rg = docRg || consultation?.customer_rg || '';
-    const idade = docIdade || consultation?.customer_age || '';
+    const idade = docIdade || consultation?.customer_age || (idadeAnos != null && idadeAnos >= 0 ? String(idadeAnos) : '');
     const cidade = docCidade || '';
     const hora = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
@@ -1145,6 +1157,11 @@ export default function AtendimentoPage() {
             <span>Atendido por: <strong>{consultation.professional_name || user?.full_name}</strong></span>
             <span>Procedimento: <strong style={{ color: '#06b6d4' }}>CONSULTA</strong></span>
             <span>Data: <strong>{date ? new Date(date + 'T12:00:00').toLocaleDateString('pt-BR') : '—'}</strong></span>
+            {idadeAnos == null
+              ? <span title="Preencha a data de nascimento no cadastro do paciente">Idade: <strong style={{ color: '#f59e0b' }}>sem data de nascimento</strong></span>
+              : idadeAnos < 0
+                ? <span title={'Data de nascimento no cadastro: ' + new Date(nascimento + 'T12:00:00').toLocaleDateString('pt-BR')}>Idade: <strong style={{ color: '#f59e0b' }}>confira a data de nascimento</strong></span>
+                : <span title={'Nascimento: ' + new Date(nascimento + 'T12:00:00').toLocaleDateString('pt-BR')}>Idade: <strong>{idadeAnos} {idadeAnos === 1 ? 'ano' : 'anos'}</strong></span>}
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
