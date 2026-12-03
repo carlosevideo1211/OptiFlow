@@ -14,6 +14,7 @@
 // Teste sem enviar: ?simular=1&tenant=<id>  |  so uma loja: ?tenant=<id>
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { diaManaus, montarItensPuro } from "./itens.ts";
+import { montarEstoquePuro } from "./estoque.ts";
 
 const SUPABASE_URL = "https://fkwamdnstrbvgheosalz.supabase.co";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
@@ -250,6 +251,26 @@ async function aplicarEntradas(tenant: string, entradas: any[]): Promise<number[
   return [...ok].filter((i) => !falhou.has(i));
 }
 
+// Estoque geral de lentes (loja + casa) por grau, com o que saiu em 30/90 dias e o comprado fora (Etapa 3, 02/12/2026).
+// Só vai para as lojas de LOJAS_COM_ESTOQUE_GERAL: a Castanho entra depois da contagem de 21/12 (ok do Carlos).
+// Antes disso dá para ver o que iria com ?simular=1&tenant=...&estoque=1.
+const LOJAS_COM_ESTOQUE_GERAL = new Set<string>([]);
+async function montarEstoque(tenant: string) {
+  const prods = await todas(`products?select=id,name&tenant_id=eq.${tenant}`);
+  const tipos = new Map<string, string>();
+  for (const g of await todas(`lentes_grade_produto?select=product_id,tipo&tenant_id=eq.${tenant}`)) tipos.set(g.product_id, g.tipo);
+  for (const g of await todas(`lab_produto?select=product_id,tipo&tenant_id=eq.${tenant}`)) if (!tipos.has(g.product_id)) tipos.set(g.product_id, g.tipo);
+  const desde = new Date(Date.now() - 90 * 864e5).toISOString();
+  return montarEstoquePuro({
+    produtos: new Map(prods.map((p: any) => [p.id, p])), tipos,
+    loja: await todas(`lentes_grade?select=product_id,esf,cil,adicao,olho,quantidade&tenant_id=eq.${tenant}`),
+    casa: await todas(`lab_grade?select=product_id,esf,cil,adicao,olho,quantidade&tenant_id=eq.${tenant}`),
+    movs: await todas(`lentes_grade_mov?select=product_id,esf,cil,adicao,olho,delta,motivo,obs,created_at` +
+      `&tenant_id=eq.${tenant}&motivo=in.(os,fora)&created_at=gte.${desde}`),
+    agora: Date.now(),
+  });
+}
+
 // OS do período com o laboratório (para conferir a fatura do laboratório no Centofin). Sem nome de cliente.
 async function montarOS(tenant: string, desde: string) {
   const oss = await todas(
@@ -295,7 +316,17 @@ serve(async (req) => {
         dados.itens = await montarItens(loja.tenant_id, dados.itens_desde);
         (dados as any).lentes_produtos = await montarLentesProdutos(loja.tenant_id);
       }
+      if (LOJAS_COM_ESTOQUE_GERAL.has(loja.tenant_id) || (simular && url.searchParams.get("estoque") === "1")) {
+        (dados as any).estoque_lentes = await montarEstoque(loja.tenant_id);
+      }
       if (simular) {
+        const est = (dados as any).estoque_lentes;
+        if (est) {
+          resultado.push({ tenant: loja.tenant_id, estoque_graus: est.length,
+            estoque: est.reduce((a: any, l: any) => ({ loja: a.loja + l.loja, casa: a.casa + l.casa, saiu90: a.saiu90 + l.saiu90,
+              fora90: a.fora90 + l.fora90 }), { loja: 0, casa: 0, saiu90: 0, fora90: 0 }), amostra: est.slice(0, 3) });
+          continue;
+        }
         resultado.push({ tenant: loja.tenant_id, desde, lancamentos: dados.lancamentos.length,
           parcelas: dados.parcelas.length, itens: dados.itens.length, itens_desde: dados.itens_desde,
           itens_valor: dados.itens.reduce((a: number, i: any) => a + i.valor, 0), os: dados.os.length,
