@@ -4,6 +4,8 @@
 //    Castanho: as lentes entram no estoque da loja na hora. Solar: só registra a saída do laboratório.
 //  - Relatório do mês: o que o laboratório vendeu para as lojas (pares e R$, por lente e por loja, graus que mais saíram).
 //  - Lista de compra: só os graus que giram (saíram 2+ nos últimos 90 dias), para cobrir N meses; parados ficam de fora.
+//  - Viagem (03/12/2026): o que levar de casa para a Castanho (quantidade certa da prateleira + OS que esperam lente da
+//    casa); "Levei" registra o envio. Liga depois da contagem de 21/12 (tabelas lentes_viagem / lentes_quantidade_certa).
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
@@ -11,6 +13,7 @@ import { fetchAllRows } from '../lib/fetchAll';
 import toast from 'react-hot-toast';
 import { toLocalDateStr } from './crediario/crediarioTypes';
 import { abrirDocumentoImprimivel } from '../utils/printDoc';
+import { carregarViagem, type Viagem as DadosViagem } from '../../supabase/functions/centofin-sync/viagem.ts';
 
 interface LabProd { product_id: string; tipo: 'vs' | 'mf'; preco_par: number; nome: string; }
 interface Cel { esf: number; cil: number; adicao: number; olho: string; quantidade: number; }
@@ -42,7 +45,7 @@ const CSS_DOC = `body{font-family:Arial,sans-serif;color:#000;font-size:13px} h2
 
 export default function LaboratorioLentes() {
   const { tenantId } = useAuth();
-  const [aba, setAba] = useState<'estoque' | 'relatorio' | 'compra' | 'envios'>('estoque');
+  const [aba, setAba] = useState<'estoque' | 'viagem' | 'relatorio' | 'compra' | 'envios'>('estoque');
   const [prods, setProds] = useState<LabProd[]>([]);
   const [prodId, setProdId] = useState('');
   const [cels, setCels] = useState<Record<string, Cel>>({});
@@ -214,14 +217,20 @@ export default function LaboratorioLentes() {
     const lj = LOJAS.find(l => l.id === loja)!;
     const extra = loja === 'castanho' ? '\nAs lentes já entram no estoque da loja Castanho.' : '\nA Solar não tem estoque por grau: fica registrada só a saída do laboratório.';
     if (!window.confirm(`Enviar para ${lj.nome}:\n${totCesta.pecas} lentes (${pares(totCesta.pecas)} pares) = ${R$(totCesta.valor)}${extra}\n\nConfirmar?`)) return;
+    if (await registrarEnvio(loja, cesta, obs.trim())) { setCesta([]); setObs(''); }
+  };
+  // Registra o envio (tira de casa; na Castanho põe na loja) e imprime a folha. Usado pela cesta e pelo "Levei" da viagem.
+  const registrarEnvio = async (lojaId: string, itens: ItemEnvio[], texto: string): Promise<boolean> => {
+    const lj = LOJAS.find(l => l.id === lojaId)!;
     setEnviando(true);
-    const { data, error } = await supabase.rpc('lab_enviar', { p_loja: lj.id, p_loja_nome: lj.nome, p_itens: cesta, p_obs: obs.trim() });
+    const { data, error } = await supabase.rpc('lab_enviar', { p_loja: lj.id, p_loja_nome: lj.nome, p_itens: itens, p_obs: texto });
     setEnviando(false);
-    if (error) { toast.error('Não registrou: ' + error.message); return; }
+    if (error) { toast.error('Não registrou: ' + error.message); return false; }
     toast.success(`Envio nº ${data.numero} registrado ✓`);
-    imprimirGuia({ numero: data.numero, loja_nome: lj.nome, created_at: new Date().toISOString(), obs: obs.trim(), valor: data.valor, pecas: data.pecas },
-      cesta.map(i => ({ ...i, valor_par: prodDe(i.product_id)?.preco_par || 0 })));
-    setCesta([]); setObs(''); carregar();
+    imprimirGuia({ numero: data.numero, loja_nome: lj.nome, created_at: new Date().toISOString(), obs: texto, valor: data.valor, pecas: data.pecas },
+      itens.map(i => ({ ...i, valor_par: prodDe(i.product_id)?.preco_par || 0 })));
+    carregar();
+    return true;
   };
 
   // Folha que vai junto com as lentes
@@ -277,7 +286,7 @@ export default function LaboratorioLentes() {
   return (
     <div>
       <div style={{ display: 'flex', gap: 0, marginBottom: 14, borderBottom: '2px solid var(--border)', flexWrap: 'wrap' }}>
-        {btnAba('estoque', '📦 Estoque e envio')}{btnAba('relatorio', '📊 Relatório do mês')}{btnAba('compra', '🛒 Lista de compra')}{btnAba('envios', '🧾 Envios feitos')}
+        {btnAba('estoque', '📦 Estoque e envio')}{btnAba('viagem', '🧳 Viagem')}{btnAba('relatorio', '📊 Relatório do mês')}{btnAba('compra', '🛒 Lista de compra')}{btnAba('envios', '🧾 Envios feitos')}
       </div>
       {aba === 'estoque' && <>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
@@ -343,9 +352,88 @@ export default function LaboratorioLentes() {
           </div>
         </div>}
       </>}
+      {aba === 'viagem' && <ListaViagem prods={prods} enviando={enviando} registrarEnvio={registrarEnvio} />}
       {aba === 'relatorio' && <Relatorio prods={prods} />}
       {aba === 'compra' && <ListaCompra prods={prods} />}
       {aba === 'envios' && <Envios prods={prods} imprimirGuia={imprimirGuia} aoDesfazer={carregar} />}
+    </div>
+  );
+}
+
+// ------- Viagem: o que levar de casa para a Castanho (Etapa 4, 03/12/2026) -------
+function ListaViagem({ prods, enviando, registrarEnvio }: { prods: LabProd[]; enviando: boolean;
+  registrarEnvio: (loja: string, itens: ItemEnvio[], obs: string) => Promise<boolean> }) {
+  const { tenantId } = useAuth();
+  const [dados, setDados] = useState<Awaited<ReturnType<typeof carregarViagem>> | null>(null);
+  const [tirar, setTirar] = useState<Set<string>>(new Set());
+  const carregar = () => { if (!tenantId) return; setDados(null); setTirar(new Set());
+    carregarViagem(supabase, tenantId).then(setDados).catch(e => { toast.error('Não carregou a viagem: ' + (e.message || e)); setDados({ ligada: false }); }); };
+  useEffect(carregar, [tenantId]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const nome = (id: string) => prods.find(p => p.product_id === id)?.nome || '?';
+  const tipo = (id: string) => prods.find(p => p.product_id === id)?.tipo || 'vs';
+  if (!dados) return <div style={{ padding: 20 }}>Carregando…</div>;
+  if (!dados.ligada) return <div className="card" style={{ padding: 20, borderLeft: '4px solid #0e7490' }}>
+    <b>🧳 A lista da viagem liga depois da contagem de 21/12.</b>
+    <div style={{ color: 'var(--text-muted)', marginTop: 6, fontSize: 13.5 }}>Depois da contagem, o que estiver na prateleira da Castanho vira a quantidade
+      certa de cada grau (nunca menos de 1 par). Aí, toda quarta e sexta, esta tela mostra o que levar de casa, as OS que esperam lente e o que não tem em casa.</div></div>;
+  const v: DadosViagem = dados.viagem;
+  const k = (l: DadosViagem['linhas'][number]) => `${l.motivo}|${l.product_id}|${l.esf}|${l.cil}|${l.adicao}|${l.olho}`;
+  const grau = (l: DadosViagem['linhas'][number]) => descGrau(tipo(l.product_id), l.esf, l.cil, l.adicao, l.olho);
+  const levar = v.linhas.filter(l => l.leve > 0 && !tirar.has(k(l)));
+  const pecas = levar.reduce((s, l) => s + l.leve, 0);
+  const os = v.linhas.filter(l => l.motivo === 'os' && l.leve > 0), prat = v.linhas.filter(l => l.motivo === 'prateleira' && l.leve > 0);
+  const sem = v.linhas.filter(l => l.semCasa > 0);
+  const numsOs = [...new Set(os.flatMap(l => l.os))];
+  const hoje = new Date().toLocaleDateString('pt-BR');
+  const levei = async () => {
+    if (!levar.length) return;
+    if (!window.confirm(`Registrar que você levou ${pecas} lentes (${pares(pecas)} pares) para a Castanho?\nElas saem de casa e entram no estoque da loja. A folha sai para imprimir.`)) return;
+    const itens: ItemEnvio[] = [];
+    levar.forEach(l => { const ex = itens.find(i => i.product_id === l.product_id && chave(i.esf, i.cil, i.adicao, i.olho) === chave(l.esf, l.cil, l.adicao, l.olho));
+      if (ex) ex.qtd += l.leve; else itens.push({ product_id: l.product_id, esf: l.esf, cil: l.cil, adicao: l.adicao, olho: l.olho, qtd: l.leve }); });
+    if (await registrarEnvio('castanho', itens, `Viagem ${hoje}${numsOs.length ? ' · OS ' + numsOs.join(', ') : ''}`)) carregar();
+  };
+  const imprimir = () => {
+    const tab = (ls: typeof v.linhas, col: (l: DadosViagem['linhas'][number]) => string, titulo: string) => !ls.length ? '' :
+      `<h3>${titulo}</h3><table><thead><tr><th>Lente</th><th>Grau</th><th class="n">Peças</th><th>Separado</th></tr></thead><tbody>
+      ${ls.map(l => `<tr><td>${nome(l.product_id)}</td><td>${grau(l)}${l.os.length ? ' · OS ' + l.os.join(', ') : ''}</td><td class="n">${col(l)}</td><td></td></tr>`).join('')}</tbody></table>`;
+    abrirDocumentoImprimivel({ title: `Viagem ${hoje}`, filename: `viagem_${toLocalDateStr()}.pdf`, css: CSS_DOC, body:
+      `<h2>Viagem para a Castanho — ${hoje}</h2><div class="muted">Levar ${pecas} lentes (${pares(pecas)} pares).</div>
+      ${tab(os, l => String(l.leve), '👓 Para as OS que esperam lente')}${tab(prat, l => String(l.leve), '🧳 Repor a prateleira')}
+      ${tab(sem, l => String(l.semCasa), '❌ Não tem em casa (comprar no fornecedor local ou esperar a compra grande)')}`,
+      excel: { filename: `viagem_${toLocalDateStr()}.xlsx` } });
+  };
+  const bloco = (titulo: string, cor: string, ls: typeof v.linhas, qtd: (l: DadosViagem['linhas'][number]) => number, marcar: boolean, vazio: string) => (
+    <div className="card" style={{ padding: 14, marginBottom: 12, borderLeft: `4px solid ${cor}` }}>
+      <b>{titulo} ({ls.reduce((s, l) => s + qtd(l), 0)} lentes)</b>
+      {!ls.length && <div style={{ color: 'var(--text-muted)', fontSize: 13, marginTop: 6 }}>{vazio}</div>}
+      <div style={{ maxHeight: 380, overflowY: 'auto', marginTop: 6 }}>{ls.map(l => <label key={k(l)} style={{ display: 'flex', gap: 8, alignItems: 'center',
+        padding: '4px 0', borderTop: '1px solid var(--border)', fontSize: 13, opacity: marcar && tirar.has(k(l)) ? .45 : 1, cursor: marcar ? 'pointer' : 'default' }}>
+        {marcar && <input type="checkbox" checked={!tirar.has(k(l))} onChange={() => setTirar(t => { const n = new Set(t); if (n.has(k(l))) n.delete(k(l)); else n.add(k(l)); return n; })} />}
+        <span style={{ flex: 1 }}>{nome(l.product_id)} — <span style={{ fontFamily: 'monospace' }}>{grau(l)}</span>
+          {l.os.length > 0 && <span style={{ color: 'var(--text-muted)' }}> · OS {l.os.join(', ')}</span>}
+          {l.motivo === 'prateleira' && <span style={{ color: 'var(--text-muted)' }}> · loja tem {l.loja}, o certo é {l.certa}</span>}</span>
+        <b>{qtd(l)}</b></label>)}</div>
+    </div>);
+  return (
+    <div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: 12, marginBottom: 12 }}>
+        <div className="card" style={{ padding: 14 }}><div style={{ color: 'var(--text-muted)', fontSize: 12.5 }}>Levar para a Castanho</div>
+          <div style={{ fontSize: 24, fontWeight: 800, color: '#0e7490' }}>{pecas} lentes</div><div>{pares(pecas)} pares</div></div>
+        <div className="card" style={{ padding: 14 }}><div style={{ color: 'var(--text-muted)', fontSize: 12.5 }}>OS esperando lente de casa</div>
+          <div style={{ fontSize: 24, fontWeight: 800 }}>{v.osEsperando}</div></div>
+        <div className="card" style={{ padding: 14 }}><div style={{ color: 'var(--text-muted)', fontSize: 12.5 }}>Não tem em casa</div>
+          <div style={{ fontSize: 24, fontWeight: 800, color: v.semCasa ? '#ef4444' : 'var(--text-muted)' }}>{v.semCasa} lentes</div></div>
+      </div>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
+        <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>OS desde {new Date(dados.desde).toLocaleString('pt-BR')} (última viagem). Desmarque o que não for levar.</span>
+        <div style={{ flex: 1 }} />
+        <button className="btn btn-secondary" onClick={imprimir}>🖨️ Imprimir a lista</button>
+        <button className="btn btn-primary" disabled={enviando || !levar.length} onClick={levei}>{enviando ? 'Registrando…' : `✅ Levei (${pecas})`}</button>
+      </div>
+      {bloco('👓 Para as OS que esperam lente', '#6366f1', os, l => l.leve, true, 'Nenhuma OS esperando lente que só fica em casa.')}
+      {bloco('🧳 Repor a prateleira', '#0e7490', prat, l => l.leve, true, 'A prateleira da Castanho está completa.')}
+      {bloco('❌ Não tem em casa', '#ef4444', sem, l => l.semCasa, false, 'Tudo o que falta tem em casa.')}
     </div>
   );
 }

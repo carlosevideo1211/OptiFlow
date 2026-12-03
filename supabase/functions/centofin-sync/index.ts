@@ -15,6 +15,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { diaManaus, montarItensPuro } from "./itens.ts";
 import { montarEstoquePuro } from "./estoque.ts";
+import { carregarViagem, clienteRest } from "./viagem.ts";
 
 const SUPABASE_URL = "https://fkwamdnstrbvgheosalz.supabase.co";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
@@ -271,6 +272,16 @@ async function montarEstoque(tenant: string) {
   });
 }
 
+// Resumo da viagem para o aviso de quarta e sexta no escritório (Etapa 4, 03/12/2026). Só junto com o estoque geral.
+async function montarViagemResumo(tenant: string) {
+  const r = await carregarViagem(clienteRest(SUPABASE_URL, H), tenant);
+  if (!r.ligada) return null;
+  const v = r.viagem;
+  return { leve: v.leve, sem_casa: v.semCasa, os_esperando: v.osEsperando, desde: r.desde,
+    linhas: v.linhas.filter((l) => l.leve > 0 || l.semCasa > 0).slice(0, 300).map((l) => ({ product_id: l.product_id, esf: l.esf,
+      cil: l.cil, adicao: l.adicao, olho: l.olho, motivo: l.motivo, leve: l.leve, sem_casa: l.semCasa, os: l.os })) };
+}
+
 // OS do período com o laboratório (para conferir a fatura do laboratório no Centofin). Sem nome de cliente.
 async function montarOS(tenant: string, desde: string) {
   const oss = await todas(
@@ -318,13 +329,16 @@ serve(async (req) => {
       }
       if (LOJAS_COM_ESTOQUE_GERAL.has(loja.tenant_id) || (simular && url.searchParams.get("estoque") === "1")) {
         (dados as any).estoque_lentes = await montarEstoque(loja.tenant_id);
+        try { (dados as any).viagem = await montarViagemResumo(loja.tenant_id); }
+        catch (e) { console.error("viagem", loja.tenant_id, e); }   // a viagem nunca derruba o envio do resto
       }
       if (simular) {
         const est = (dados as any).estoque_lentes;
         if (est) {
           resultado.push({ tenant: loja.tenant_id, estoque_graus: est.length,
             estoque: est.reduce((a: any, l: any) => ({ loja: a.loja + l.loja, casa: a.casa + l.casa, saiu90: a.saiu90 + l.saiu90,
-              fora90: a.fora90 + l.fora90 }), { loja: 0, casa: 0, saiu90: 0, fora90: 0 }), amostra: est.slice(0, 3) });
+              fora90: a.fora90 + l.fora90 }), { loja: 0, casa: 0, saiu90: 0, fora90: 0 }), amostra: est.slice(0, 3),
+            viagem: (dados as any).viagem ? { ...(dados as any).viagem, linhas: (dados as any).viagem.linhas.length } : null });
           continue;
         }
         resultado.push({ tenant: loja.tenant_id, desde, lancamentos: dados.lancamentos.length,
