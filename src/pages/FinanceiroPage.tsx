@@ -17,6 +17,7 @@ import { fetchAllRows } from '../lib/fetchAll';
 import { AvisosPagar, ContasFixas, DespesaRapida, gerarContasFixas, useDespesasNovo } from './financeiro/DespesasNovo';
 import { avisosPagar, lerValor, RETIRADA } from './financeiro/despesas';
 import { ResultadoMes } from './financeiro/ResultadoTela';
+import { LerExtrato } from './financeiro/ExtratoTela';
 
 const CATEGORIAS_RECEITA = ['Venda','Crediário','Serviço','Outros'];
 const CATEGORIAS_DESPESA = ['Fornecedor','Aluguel','Salário','Água/Luz','Internet','Laboratório','Manutenção','Impostos','Outros'];
@@ -64,6 +65,7 @@ export default function FinanceiroPage() {
   // Etapa 3 (03/12/2026): despesa rápida, contas fixas, retirada do dono e avisos — só o dono, só onde está ligado.
   const { dono, ligado } = useDespesasNovo();
   const [rapida, setRapida] = useState(false);
+  const [extrato, setExtrato] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -306,6 +308,8 @@ export default function FinanceiroPage() {
         <div style={{ display:'flex', gap:8, flexWrap:'wrap' }}>
           {ligado && <button className="btn btn-primary" style={{ background:'linear-gradient(135deg,#f87171,#dc2626)' }}
             onClick={() => setRapida(true)}>➖ Despesa</button>}
+          {/* Etapa 3B (04/12/2026): ler o extrato do banco, só o dono */}
+          {ligado && <button className="btn btn-secondary" onClick={() => setExtrato(true)}>🏦 Ler extrato</button>}
           <button className="btn btn-secondary" onClick={exportCSV}><Download size={15}/> Exportar</button>
           <button className="btn btn-secondary" style={{ color:'#f87171', borderColor:'rgba(248,113,113,.3)' }}
             onClick={() => openNew('despesa')}>
@@ -536,6 +540,7 @@ export default function FinanceiroPage() {
           {ligado && <ContasFixas aoMudar={() => { if (tenantId) gerarContasFixas(tenantId).then(() => load()); }} />}
         </div>
       )}
+      {extrato && <LerExtrato aoFechar={() => setExtrato(false)} aoLancar={load} />}
       {rapida && <DespesaRapida aoFechar={() => setRapida(false)} aoSalvar={() => { setRapida(false); load(); }} />}
 
       {/* ── FLUXO DE CAIXA ── */}
