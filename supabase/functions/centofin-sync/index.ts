@@ -298,6 +298,17 @@ async function montarViagemResumo(tenant: string) {
       cil: l.cil, adicao: l.adicao, olho: l.olho, motivo: l.motivo, leve: l.leve, sem_casa: l.semCasa, os: l.os })) };
 }
 
+// Conta do laboratório (Etapa 2 do cronograma no OptiFlow, 03/12/2026, Carlos: opção "A"): o dono anota "Passei", "A Solar
+// pagou", compras e acertos SÓ no OptiFlow (Laboratório → 💰 Conta do laboratório); a ponte leva os lançamentos para o
+// Centofin, que passa a só mostrar (sem botões) até a virada. Só vai quando a loja ligou a conta (lab_ajustes.caixa_inicio).
+async function montarLabCaixa(tenant: string) {
+  const aj = (await todas(`lab_ajustes?select=caixa_inicio&tenant_id=eq.${tenant}`))[0];
+  if (!aj?.caixa_inicio) return null;
+  const movs = await todas(`lab_caixa_mov?select=id,data,tipo,valor,descricao&tenant_id=eq.${tenant}&order=data.asc`);
+  return { inicio: aj.caixa_inicio, movs: movs.map((m: any) => ({ ext_id: m.id, data: m.data, tipo: m.tipo,
+    valor: Number(m.valor || 0), descricao: String(m.descricao || "").slice(0, 120) })) };
+}
+
 // OS do período com o laboratório (para conferir a fatura do laboratório no Centofin). Sem nome de cliente.
 async function montarOS(tenant: string, desde: string) {
   const oss = await todas(
@@ -342,6 +353,8 @@ serve(async (req) => {
         dados.itens_desde = url.searchParams.get("itens_desde") || (completo ? diasAtras(365) : diasAtras(40));
         dados.itens = await montarItens(loja.tenant_id, dados.itens_desde);
         (dados as any).lentes_produtos = await montarLentesProdutos(loja.tenant_id);
+        try { const lc = await montarLabCaixa(loja.tenant_id); if (lc) (dados as any).lab_caixa = lc; }
+        catch (e) { console.error("lab_caixa", loja.tenant_id, e); }   // tabela ainda não existe / erro: não derruba o resto
       }
       if (LOJAS_COM_ESTOQUE_GERAL.has(loja.tenant_id) || (simular && url.searchParams.get("estoque") === "1")) {
         (dados as any).estoque_lentes = await montarEstoque(loja.tenant_id);
@@ -361,7 +374,7 @@ serve(async (req) => {
             viagem: (dados as any).viagem ? { ...(dados as any).viagem, linhas: (dados as any).viagem.linhas.length } : null });
           continue;
         }
-        resultado.push({ tenant: loja.tenant_id, desde, lancamentos: dados.lancamentos.length,
+        resultado.push({ tenant: loja.tenant_id, desde, lab_caixa: (dados as any).lab_caixa || null, lancamentos: dados.lancamentos.length,
           parcelas: dados.parcelas.length, itens: dados.itens.length, itens_desde: dados.itens_desde,
           itens_valor: dados.itens.reduce((a: number, i: any) => a + i.valor, 0), os: dados.os.length,
           crediario_resumo: dados.crediario_resumo, total_entradas: dados.lancamentos.filter((l) => l.tipo === "entrada")

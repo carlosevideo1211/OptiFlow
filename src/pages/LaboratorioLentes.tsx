@@ -15,6 +15,7 @@ import { toLocalDateStr } from './crediario/crediarioTypes';
 import { abrirDocumentoImprimivel } from '../utils/printDoc';
 import { carregarViagem, type Viagem as DadosViagem } from '../../supabase/functions/centofin-sync/viagem.ts';
 import { AjustesLab, ListaCompraGrande, QuantoSaiu } from './lab/CompraGrandeTelas';
+import { ContaLab } from './lab/ContaLabTela';
 
 interface LabProd { product_id: string; tipo: 'vs' | 'mf'; preco_par: number; nome: string; }
 interface Cel { esf: number; cil: number; adicao: number; olho: string; quantidade: number; }
@@ -46,7 +47,7 @@ const CSS_DOC = `body{font-family:Arial,sans-serif;color:#000;font-size:13px} h2
 
 export default function LaboratorioLentes() {
   const { tenantId } = useAuth();
-  const [aba, setAba] = useState<'estoque' | 'viagem' | 'relatorio' | 'compra' | 'envios'>('estoque');
+  const [aba, setAba] = useState<'estoque' | 'viagem' | 'relatorio' | 'compra' | 'conta' | 'envios'>('estoque');
   const [prods, setProds] = useState<LabProd[]>([]);
   const [prodId, setProdId] = useState('');
   const [cels, setCels] = useState<Record<string, Cel>>({});
@@ -289,7 +290,7 @@ export default function LaboratorioLentes() {
   return (
     <div>
       <div style={{ display: 'flex', gap: 0, marginBottom: 14, borderBottom: '2px solid var(--border)', flexWrap: 'wrap' }}>
-        {btnAba('estoque', '📦 Estoque e envio')}{btnAba('viagem', '🧳 Viagem')}{btnAba('relatorio', '📊 Relatório do mês')}{btnAba('compra', '🛒 Lista de compra')}{btnAba('envios', '🧾 Envios feitos')}
+        {btnAba('estoque', '📦 Estoque e envio')}{btnAba('viagem', '🧳 Viagem')}{btnAba('relatorio', '📊 Relatório do mês')}{btnAba('compra', '🛒 Lista de compra')}{btnAba('conta', '💰 Conta do laboratório')}{btnAba('envios', '🧾 Envios feitos')}
         <div style={{ flex: 1 }} />
         <button onClick={() => setVerAjustes(v => !v)} title="Preços de compra, data do pedido, fornecedor local e mínimo da prateleira"
           style={{ padding: '9px 12px', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: 13, background: verAjustes ? '#0e7490' : 'transparent', color: verAjustes ? 'white' : 'var(--text-muted)', borderRadius: '6px 6px 0 0' }}>⚙️ Ajustes</button>
@@ -362,6 +363,7 @@ export default function LaboratorioLentes() {
       {aba === 'viagem' && <ListaViagem prods={prods} enviando={enviando} registrarEnvio={registrarEnvio} />}
       {aba === 'relatorio' && <><Relatorio prods={prods} /><QuantoSaiu key={versaoAj} prods={prods} /></>}
       {aba === 'compra' && <ListaCompraGrande key={versaoAj} prods={prods} />}
+      {aba === 'conta' && <ContaLab key={versaoAj} prods={prods} />}
       {aba === 'envios' && <Envios prods={prods} imprimirGuia={imprimirGuia} aoDesfazer={carregar} />}
     </div>
   );
