@@ -54,5 +54,5 @@ As datas são previsões. Etapa 1 primeiro porque o pedido da compra grande é e
 - O escritório abre pronto, sem perguntas; o Carlos não quer ficar lançando o que o sistema já sabe.
 
 ## Pendências que seguem valendo
-- OS 9319 "EVANGELISTA /ALTOS": tratada como Altos; confirmar com o Carlos.
+- OS 9319 "EVANGELISTA /ALTOS": confirmado pelo Carlos em 04/12/2026 ("Foi comprada no Altos"). Já era tratada assim.
 - Contagem precisa (quando ele quiser): centofin-mei/docs/contagem_21_12 (serve para qualquer dia).
