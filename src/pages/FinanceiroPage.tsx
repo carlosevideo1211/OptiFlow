@@ -14,6 +14,8 @@ import { formatBRL } from '../types/index';
 import { norm } from '../utils/normalize';
 import { toLocalDateStr } from './crediario/crediarioTypes';
 import { fetchAllRows } from '../lib/fetchAll';
+import { AvisosPagar, ContasFixas, DespesaRapida, gerarContasFixas, useDespesasNovo } from './financeiro/DespesasNovo';
+import { avisosPagar, lerValor, RETIRADA } from './financeiro/despesas';
 
 const CATEGORIAS_RECEITA = ['Venda','Crediário','Serviço','Outros'];
 const CATEGORIAS_DESPESA = ['Fornecedor','Aluguel','Salário','Água/Luz','Internet','Laboratório','Manutenção','Impostos','Outros'];
@@ -25,6 +27,7 @@ interface Transaction {
   paid_at?: string; status: string; payment_method?: string; notes?: string;
   created_at: string; sale_id?: string; sale_number?: number; origin?: string;
   crediario_parcela_id?: string | null;
+  conta_fixa_id?: string | null; conta_fixa_mes?: string | null;
 }
 
 // Lancamento ligado a uma parcela do crediario: quem manda e a tela Crediario
@@ -57,6 +60,9 @@ export default function FinanceiroPage() {
   const [editing, setEditing]     = useState<Transaction | null>(null);
   const [form, setForm]           = useState(emptyForm('receita'));
   const [saving, setSaving]       = useState(false);
+  // Etapa 3 (03/12/2026): despesa rápida, contas fixas, retirada do dono e avisos — só o dono, só onde está ligado.
+  const { dono, ligado } = useDespesasNovo();
+  const [rapida, setRapida] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -66,11 +72,14 @@ export default function FinanceiroPage() {
       supabase.from('financial_transactions')
         .select('*').eq('tenant_id', tenantId)
         .order('due_date', { ascending: false }).order('id').range(from, to));
-    setTransactions(data || []);
+    // Retirada do dono: só o dono vê (o Gerente continua vendo o que via antes)
+    setTransactions((data || []).filter(t => dono || t.category !== RETIRADA));
     setLoading(false);
   };
 
-  useEffect(() => { if (tenantId) load(); }, [tenantId]);
+  useEffect(() => { if (tenantId) load(); }, [tenantId, dono]);
+  // Contas fixas: cria a conta a pagar do mês que ainda não existe (o banco não deixa repetir) e recarrega
+  useEffect(() => { if (ligado && tenantId) gerarContasFixas(tenantId).then(n => { if (n) load(); }); }, [ligado, tenantId]);
 
   // Data/mes "de hoje" em horario LOCAL (Achado 1 da auditoria — nao usar
   // toISOString() aqui, que converte pra UTC e adianta o dia a partir de
@@ -80,8 +89,11 @@ export default function FinanceiroPage() {
 
   // Stats
   const receitasMes  = transactions.filter(t => t.type==='receita' && t.status==='pago' && t.paid_at?.startsWith(mesAtual)).reduce((s,t)=>s+t.amount,0);
-  const despesasMes  = transactions.filter(t => t.type==='despesa' && t.status==='pago' && t.paid_at?.startsWith(mesAtual)).reduce((s,t)=>s+t.amount,0);
-  const saldoMes     = receitasMes - despesasMes;
+  // Retirada do dono não é despesa da loja (fica à parte)
+  const despesasMes  = transactions.filter(t => t.type==='despesa' && t.status==='pago' && t.paid_at?.startsWith(mesAtual) && t.category!==RETIRADA).reduce((s,t)=>s+t.amount,0);
+  const retiradasMes = transactions.filter(t => t.type==='despesa' && t.status==='pago' && t.paid_at?.startsWith(mesAtual) && t.category===RETIRADA).reduce((s,t)=>s+t.amount,0);
+  const avisos = avisosPagar(transactions, hoje);
+  const saldoMes     = receitasMes - despesasMes - retiradasMes;   // o dinheiro que sobrou (a retirada também saiu do caixa)
   const totalReceber = transactions.filter(t => t.type==='receita' && t.status==='pendente').reduce((s,t)=>s+t.amount,0);
   const totalPagar   = transactions.filter(t => t.type==='despesa' && t.status==='pendente').reduce((s,t)=>s+t.amount,0);
   const vencidas     = transactions.filter(t => t.status==='pendente' && t.due_date < hoje).length;
@@ -176,8 +188,17 @@ export default function FinanceiroPage() {
   const toggleStatus = async (t: Transaction) => {
     if (t.crediario_parcela_id) { toast.error(AVISO_PARCELA, { duration: 7000 }); return; }
     const newStatus = t.status==='pago' ? 'pendente' : 'pago';
+    // Conta fixa: "Paguei" confirma o valor (o DAS, por exemplo, muda todo mês)
+    let amount = t.amount;
+    if (ligado && t.conta_fixa_id && newStatus==='pago') {
+      const v = window.prompt(`Quanto você pagou de "${t.description}"? (R$)`, String(t.amount.toFixed(2)).replace('.', ','));
+      if (v === null) return;
+      const lido = lerValor(v);
+      if (!lido) { toast.error('Valor inválido'); return; }
+      amount = lido;
+    }
     const { error } = await supabase.from('financial_transactions').update({
-      status: newStatus,
+      status: newStatus, amount,
       paid_at: newStatus==='pago' ? new Date().toISOString() : null,
     }).eq('id', t.id);
     if (error) { toast.error('Erro'); return; }
@@ -187,7 +208,7 @@ export default function FinanceiroPage() {
 
   const deleteTransaction = async (t: Transaction) => {
     if (t.crediario_parcela_id) { toast.error(AVISO_PARCELA, { duration: 7000 }); return; }
-    if (!confirm('Excluir lançamento "'+t.description+'"?')) return;
+    if (!confirm('Excluir lançamento "'+t.description+'"?' + (t.conta_fixa_id ? '\n\nÉ de uma conta fixa: ela volta a aparecer. Se não vai mais pagar, pause a conta em Contas a Pagar → Contas fixas.' : ''))) return;
     const { error } = await supabase.from('financial_transactions').delete().eq('id', t.id).eq('tenant_id', tenantId);
     if (error) { toast.error('Erro ao excluir: ' + error.message); return; }
     toast.success('Excluído'); load();
@@ -281,7 +302,9 @@ export default function FinanceiroPage() {
           </h1>
           <p className="page-sub">Controle completo de receitas e despesas</p>
         </div>
-        <div style={{ display:'flex', gap:8 }}>
+        <div style={{ display:'flex', gap:8, flexWrap:'wrap' }}>
+          {ligado && <button className="btn btn-primary" style={{ background:'linear-gradient(135deg,#f87171,#dc2626)' }}
+            onClick={() => setRapida(true)}>➖ Despesa</button>}
           <button className="btn btn-secondary" onClick={exportCSV}><Download size={15}/> Exportar</button>
           <button className="btn btn-secondary" style={{ color:'#f87171', borderColor:'rgba(248,113,113,.3)' }}
             onClick={() => openNew('despesa')}>
@@ -294,8 +317,12 @@ export default function FinanceiroPage() {
       </div>
 
       {/* Stats */}
-      <div style={{ display:'grid', gridTemplateColumns:'repeat(5,1fr)', gap:14, marginBottom:24 }}>
+      <div style={{ display:'grid', gridTemplateColumns: ligado ? 'repeat(auto-fit,minmax(150px,1fr))' : 'repeat(5,1fr)', gap:14, marginBottom:24 }}>
         {[
+          ...(ligado ? [
+            { icon:<Calendar size={20}/>, val:formatBRL(avisos.valorSemana), label:`Vence esta semana${avisos.atrasadas.length?` · ${avisos.atrasadas.length} atrasada${avisos.atrasadas.length>1?'s':''}`:''}`, color:avisos.atrasadas.length?'#ef4444':'#f59e0b' },
+            { icon:<Wallet size={20}/>, val:formatBRL(retiradasMes), label:'Retiradas do Mês (você)', color:'#8b5cf6' },
+          ] : []),
           { icon:<TrendingUp size={20}/>,    val:formatBRL(receitasMes),  label:'Receitas do Mês',   color:'#22c55e' },
           { icon:<TrendingDown size={20}/>,  val:formatBRL(despesasMes),  label:'Despesas do Mês',   color:'#f87171' },
           { icon:<DollarSign size={20}/>,    val:formatBRL(saldoMes),     label:'Saldo do Mês',      color:saldoMes>=0?'#6366f1':'#f87171' },
@@ -453,8 +480,9 @@ export default function FinanceiroPage() {
               {contasPagar.length} conta(s) pendente(s) · Total: <strong style={{color:'#f87171'}}>{formatBRL(totalPagar)}</strong>
             </div>
             <button className="btn btn-secondary" style={{ color:'#f87171', borderColor:'rgba(248,113,113,.3)' }}
-              onClick={()=>openNew('despesa')}><Plus size={15}/> Nova Despesa</button>
+              onClick={()=>ligado ? setRapida(true) : openNew('despesa')}><Plus size={15}/> Nova Despesa</button>
           </div>
+          {ligado && <AvisosPagar lancs={transactions} />}
           {contasPagar.length === 0 ? (
             <div className="empty-state">
               <div className="empty-icon"><ArrowUpCircle size={40}/></div>
@@ -502,8 +530,10 @@ export default function FinanceiroPage() {
               </div>
             </div>
           )}
+          {ligado && <ContasFixas aoMudar={() => { if (tenantId) gerarContasFixas(tenantId).then(() => load()); }} />}
         </div>
       )}
+      {rapida && <DespesaRapida aoFechar={() => setRapida(false)} aoSalvar={() => { setRapida(false); load(); }} />}
 
       {/* ── FLUXO DE CAIXA ── */}
       {tab === 'fluxo' && (
@@ -650,7 +680,8 @@ export default function FinanceiroPage() {
                   <div>
                     <label className="form-label">Categoria</label>
                     <select className="form-input" value={form.category} onChange={e=>set('category',e.target.value)}>
-                      {(editType==='receita'?CATEGORIAS_RECEITA:CATEGORIAS_DESPESA).map(c=><option key={c} value={c}>{c}</option>)}
+                      {(editType==='receita'?CATEGORIAS_RECEITA:[...CATEGORIAS_DESPESA, ...(ligado ? ['Empréstimo', RETIRADA] : []),
+                        ...(form.category && !CATEGORIAS_DESPESA.includes(form.category) && !(ligado && ['Empréstimo', RETIRADA].includes(form.category)) ? [form.category] : [])]).map(c=><option key={c} value={c}>{c}</option>)}
                     </select>
                   </div>
                   <div>
