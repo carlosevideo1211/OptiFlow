@@ -14,6 +14,7 @@ import toast from 'react-hot-toast';
 import { toLocalDateStr } from './crediario/crediarioTypes';
 import { abrirDocumentoImprimivel } from '../utils/printDoc';
 import { carregarViagem, type Viagem as DadosViagem } from '../../supabase/functions/centofin-sync/viagem.ts';
+import { AjustesLab, ListaCompraGrande, QuantoSaiu } from './lab/CompraGrandeTelas';
 
 interface LabProd { product_id: string; tipo: 'vs' | 'mf'; preco_par: number; nome: string; }
 interface Cel { esf: number; cil: number; adicao: number; olho: string; quantidade: number; }
@@ -55,7 +56,9 @@ export default function LaboratorioLentes() {
   const [loja, setLoja] = useState('castanho');
   const [obs, setObs] = useState('');
   const [enviando, setEnviando] = useState(false);
-  const prod = prods.find(p => p.product_id === prodId);
+  const [verAjustes, setVerAjustes] = useState(false);
+  const [versaoAj, setVersaoAj] = useState(0);   // muda ao salvar os Ajustes: recarrega lista e relatório
+  const prod =prods.find(p => p.product_id === prodId);
   const prodDe = (id: string) => prods.find(p => p.product_id === id);
 
   useEffect(() => {
@@ -287,7 +290,11 @@ export default function LaboratorioLentes() {
     <div>
       <div style={{ display: 'flex', gap: 0, marginBottom: 14, borderBottom: '2px solid var(--border)', flexWrap: 'wrap' }}>
         {btnAba('estoque', '📦 Estoque e envio')}{btnAba('viagem', '🧳 Viagem')}{btnAba('relatorio', '📊 Relatório do mês')}{btnAba('compra', '🛒 Lista de compra')}{btnAba('envios', '🧾 Envios feitos')}
+        <div style={{ flex: 1 }} />
+        <button onClick={() => setVerAjustes(v => !v)} title="Preços de compra, data do pedido, fornecedor local e mínimo da prateleira"
+          style={{ padding: '9px 12px', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: 13, background: verAjustes ? '#0e7490' : 'transparent', color: verAjustes ? 'white' : 'var(--text-muted)', borderRadius: '6px 6px 0 0' }}>⚙️ Ajustes</button>
       </div>
+      {verAjustes && <AjustesLab key={versaoAj} prods={prods} aoFechar={() => { setVerAjustes(false); setVersaoAj(v => v + 1); }} />}
       {aba === 'estoque' && <>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
           {prods.map(p => <button key={p.product_id} className={p.product_id === prodId ? 'btn btn-primary' : 'btn btn-secondary'} onClick={() => setProdId(p.product_id)}>
@@ -353,8 +360,8 @@ export default function LaboratorioLentes() {
         </div>}
       </>}
       {aba === 'viagem' && <ListaViagem prods={prods} enviando={enviando} registrarEnvio={registrarEnvio} />}
-      {aba === 'relatorio' && <Relatorio prods={prods} />}
-      {aba === 'compra' && <ListaCompra prods={prods} />}
+      {aba === 'relatorio' && <><Relatorio prods={prods} /><QuantoSaiu key={versaoAj} prods={prods} /></>}
+      {aba === 'compra' && <ListaCompraGrande key={versaoAj} prods={prods} />}
       {aba === 'envios' && <Envios prods={prods} imprimirGuia={imprimirGuia} aoDesfazer={carregar} />}
     </div>
   );
@@ -512,104 +519,6 @@ function Relatorio({ prods }: { prods: LabProd[] }) {
               <td style={{ fontFamily: 'monospace' }}>{descGrau(tipo(x.id), x.esf, x.cil, x.adicao, x.olho)}</td><td style={{ textAlign: 'right', fontWeight: 700 }}>{x.pecas}</td></tr>)}</tbody>
           </table></div>}
       </>}
-    </div>
-  );
-}
-
-// ------- Lista de compra: repor só o que gira -------
-const DIAS_HIST = 90;
-function ListaCompra({ prods }: { prods: LabProd[] }) {
-  const { tenantId } = useAuth();
-  const [meses, setMeses] = useState(2);
-  const [estoque, setEstoque] = useState<any[]>([]);
-  const [saidas, setSaidas] = useState<Record<string, number>>({});
-  const [dias, setDias] = useState(DIAS_HIST);
-  const [carregando, setCarregando] = useState(true);
-  const [verParadas, setVerParadas] = useState(false);
-  useEffect(() => { if (!tenantId || !prods.length) return; (async () => {
-    setCarregando(true);
-    const desde = new Date(Date.now() - DIAS_HIST * 864e5).toISOString();
-    const ids = prods.map(p => p.product_id);
-    const [est, env, os, ini] = await Promise.all([
-      fetchAllRows<any>((rf, rt) => supabase.from('lab_grade').select('product_id, esf, cil, adicao, olho, quantidade').eq('tenant_id', tenantId).range(rf, rt)),
-      fetchAllRows<any>((rf, rt) => supabase.from('lab_mov').select('product_id, esf, cil, adicao, olho, delta').eq('tenant_id', tenantId).eq('motivo', 'envio').gte('created_at', desde).range(rf, rt)),
-      fetchAllRows<any>((rf, rt) => supabase.from('lentes_grade_mov').select('product_id, esf, cil, adicao, olho, delta').eq('tenant_id', tenantId).eq('motivo', 'os').in('product_id', ids).gte('created_at', desde).range(rf, rt)),
-      supabase.from('lentes_grade_inicio').select('inicio').eq('tenant_id', tenantId).maybeSingle(),
-    ]);
-    // Saída de cada grau = o maior entre o que o laboratório mandou para as lojas e o que a Castanho vendeu nas OS
-    // (enquanto o laboratório ainda não tem histórico de envios, as vendas da Castanho mostram o que gira).
-    const somar = (ms: any[]) => { const m: Record<string, number> = {}; ms.forEach(x => { const k = x.product_id + chave(+x.esf, +x.cil, +x.adicao, x.olho); m[k] = (m[k] || 0) - x.delta; }); return m; };
-    const a = somar(env), b = somar(os), s: Record<string, number> = {};
-    new Set([...Object.keys(a), ...Object.keys(b)]).forEach(k => { s[k] = Math.max(a[k] || 0, b[k] || 0); });
-    const inicio = ini.data?.inicio ? new Date(ini.data.inicio).getTime() : 0;
-    setDias(Math.max(14, Math.min(DIAS_HIST, Math.round((Date.now() - inicio) / 864e5))));
-    setEstoque(est); setSaidas(s); setCarregando(false);
-  })(); }, [tenantId, prods]);
-
-  const linhas = useMemo(() => {
-    const est: Record<string, any> = {};
-    estoque.forEach(x => { est[x.product_id + chave(+x.esf, +x.cil, +x.adicao, x.olho)] = x; });
-    const todas = new Set([...Object.keys(est), ...Object.keys(saidas)]);
-    const out: { id: string; esf: number; cil: number; adicao: number; olho: string; tem: number; saiu: number; media: number; comprar: number }[] = [];
-    todas.forEach(k => {
-      const id = k.slice(0, 36); const [e, c, a, o] = k.slice(36).split('|');
-      if (!prods.some(p => p.product_id === id)) return;
-      const tem = Math.max(0, est[k]?.quantidade ?? 0), saiu = saidas[k] || 0, media = saiu * 30 / dias;
-      const comprar = saiu >= 2 ? Math.max(0, Math.ceil(media * meses) - tem) : 0;
-      out.push({ id, esf: +e, cil: +c, adicao: +a, olho: o, tem, saiu, media, comprar });
-    });
-    return out;
-  }, [estoque, saidas, meses, dias, prods]);
-  const compra = linhas.filter(l => l.comprar > 0);
-  const paradas = linhas.filter(l => l.tem > 0 && l.saiu === 0);
-  const ordenar = (ls: typeof linhas) => [...ls].sort((x, y) => (prods.find(p => p.product_id === x.id)?.nome || '').localeCompare(prods.find(p => p.product_id === y.id)?.nome || '') || x.esf - y.esf || x.adicao - y.adicao || x.cil - y.cil || x.olho.localeCompare(y.olho));
-  const tipo = (id: string) => prods.find(p => p.product_id === id)?.tipo || 'vs';
-  const nome = (id: string) => prods.find(p => p.product_id === id)?.nome || '?';
-  const resumo = prods.map(p => ({ ...p, pecas: compra.filter(l => l.id === p.product_id).reduce((s, l) => s + l.comprar, 0),
-    paradas: paradas.filter(l => l.id === p.product_id).reduce((s, l) => s + l.tem, 0) }));
-  const fmt = (n: number) => n.toFixed(1).replace('.', ',');
-
-  const imprimir = () => {
-    const html = `<h2>Laboratório Evangelista — lista de compra para reposição</h2>
-      <div class="muted">${new Date().toLocaleDateString('pt-BR')} · só os graus que saíram 2 ou mais nos últimos ${dias} dias, para cobrir ${meses} ${meses > 1 ? 'meses' : 'mês'}. Os graus parados ficaram de fora.</div>
-      ${prods.map(p => { const ls = ordenar(compra.filter(l => l.id === p.product_id)); if (!ls.length) return '';
-        return `<h3>${p.nome} — comprar ${ls.reduce((s, l) => s + l.comprar, 0)} lentes</h3><table><thead><tr><th>Grau</th><th class="n">Tem</th><th class="n">Saiu (${dias} dias)</th><th class="n">Comprar</th></tr></thead><tbody>
-        ${ls.map(l => `<tr><td>${descGrau(p.tipo, l.esf, l.cil, l.adicao, l.olho)}</td><td class="n">${l.tem}</td><td class="n">${l.saiu}</td><td class="n"><b>${l.comprar}</b></td></tr>`).join('')}</tbody></table>`; }).join('')}`;
-    abrirDocumentoImprimivel({ title: 'Lista de compra do laboratório', filename: `lista_compra_laboratorio_${toLocalDateStr()}.pdf`, css: CSS_DOC, body: html,
-      excel: { filename: `lista_compra_laboratorio_${toLocalDateStr()}.xlsx` } });
-  };
-  const thS = { textAlign: 'left' as const, padding: 6, color: 'var(--text-muted)', fontSize: 12 };
-  if (carregando) return <div style={{ padding: 20 }}>Carregando…</div>;
-  return (
-    <div>
-      <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
-        <label>Comprar para cobrir <select className="form-input" style={{ width: 120, display: 'inline-block' }} value={meses} onChange={e => setMeses(+e.target.value)}>
-          <option value={1}>1 mês</option><option value={2}>2 meses</option><option value={3}>3 meses</option></select></label>
-        <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>Conta o que saiu nos últimos {dias} dias (envios do laboratório e vendas da Castanho). Só entram os graus que saíram 2 ou mais.</span>
-        <div style={{ flex: 1 }} /><button className="btn btn-secondary" onClick={imprimir} disabled={!compra.length}>🖨️ Imprimir / Excel</button>
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 10, marginBottom: 12 }}>
-        {resumo.map(r => <div key={r.product_id} className="card" style={{ padding: 12 }}><b>{r.nome}</b>
-          <div style={{ fontSize: 20, fontWeight: 800, color: r.pecas ? '#ef4444' : 'var(--text-muted)' }}>{r.pecas} <span style={{ fontSize: 12, fontWeight: 400 }}>lentes a comprar</span></div>
-          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{r.paradas} lentes paradas (não comprar)</div></div>)}
-      </div>
-      <div className="card" style={{ padding: 14, marginBottom: 12, overflowX: 'auto' }}>
-        <b>🛒 Comprar ({compra.length} graus)</b>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, marginTop: 6 }}>
-          <thead><tr><th style={thS}>Lente</th><th style={thS}>Grau</th><th style={{ ...thS, textAlign: 'right' }}>Tem</th><th style={{ ...thS, textAlign: 'right' }}>Saiu ({dias} dias)</th><th style={{ ...thS, textAlign: 'right' }}>Média/mês</th><th style={{ ...thS, textAlign: 'right' }}>Comprar</th></tr></thead>
-          <tbody>{ordenar(compra).map((l, i) => <tr key={i} style={{ borderTop: '1px solid var(--border)' }}><td style={{ padding: 6 }}>{nome(l.id)}</td>
-            <td style={{ fontFamily: 'monospace' }}>{descGrau(tipo(l.id), l.esf, l.cil, l.adicao, l.olho)}</td><td style={{ textAlign: 'right' }}>{l.tem}</td>
-            <td style={{ textAlign: 'right' }}>{l.saiu}</td><td style={{ textAlign: 'right' }}>{fmt(l.media)}</td><td style={{ textAlign: 'right', fontWeight: 800, color: '#ef4444' }}>{l.comprar}</td></tr>)}</tbody>
-        </table>
-        {!compra.length && <div style={{ padding: 12, color: 'var(--text-muted)' }}>Nada para comprar: o estoque cobre o que está saindo.</div>}
-      </div>
-      <div className="card" style={{ padding: 14 }}>
-        <b>🧊 Paradas: têm estoque e não saíram nos últimos {dias} dias ({paradas.length} graus)</b>{' '}
-        <button className="btn btn-secondary" style={{ padding: '2px 8px', marginLeft: 8 }} onClick={() => setVerParadas(!verParadas)}>{verParadas ? 'esconder' : 'ver'}</button>
-        {verParadas && <div style={{ maxHeight: 400, overflowY: 'auto', marginTop: 6 }}>{ordenar(paradas).map((l, i) =>
-          <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', borderTop: '1px solid var(--border)', fontSize: 13 }}>
-            <span>{nome(l.id)} — <span style={{ fontFamily: 'monospace' }}>{descGrau(tipo(l.id), l.esf, l.cil, l.adicao, l.olho)}</span></span><span>tem {l.tem}</span></div>)}</div>}
-      </div>
     </div>
   );
 }
