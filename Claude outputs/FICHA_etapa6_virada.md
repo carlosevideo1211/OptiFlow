@@ -86,3 +86,8 @@ passam a ser lançadas **só no OptiFlow** (Financeiro → "➖ Despesa", "🏦 
   4. commit.
 - Depois de publicado: as contas fixas e as despesas novas são lançadas no OptiFlow, que manda sozinho para o Centofin.
   Não lançar mais nada no Centofin. Em 01/01/2027 o PDF da Ana passa a sair do OptiFlow.
+- 04/12/2026: Carlos "Pode publicar".
+  - Ponte centofin-sync publicada primeiro; cópia em `backup_etapa6_20261204/antes.json`.
+  - SQL aplicado (`APLICADA_20261204_virada_despesas_contas_fixas.sql`): 26 despesas (R$ 33.993,10) e 8 contas fixas.
+  - Commit 3a1adc9.
+  - A sincronização das 22:52 UTC rodou: o Centofin continuou com as mesmas saídas, sem nada em dobro.
