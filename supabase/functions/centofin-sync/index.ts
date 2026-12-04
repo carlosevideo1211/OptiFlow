@@ -106,7 +106,7 @@ async function montarItens(tenant: string, itensDesde: string) {
 async function montar(tenant: string, desde: string) {
   const desdeUTC = `${desde}T04:00:00Z`;
   const ft = await todas(
-    `financial_transactions?select=id,type,description,category,amount,paid_at,due_date,payment_method` +
+    `financial_transactions?select=id,type,description,category,amount,paid_at,due_date,payment_method,origin` +
       `&tenant_id=eq.${tenant}&status=eq.pago&crediario_parcela_id=is.null` +
       `&or=(paid_at.gte.${desdeUTC},and(paid_at.is.null,due_date.gte.${desde}))`,
   );
@@ -140,6 +140,8 @@ async function montar(tenant: string, desde: string) {
 
   const lancamentos: any[] = [];
   for (const f of ft) {
+    // Etapa 6 (virada, 04/12/2026): o que foi trazido DO Centofin já está lá; mandar de volta ficaria em dobro.
+    if (f.origin === "centofin") continue;
     const valor = Number(f.amount || 0);
     if (valor <= 0) continue;
     const saida = String(f.type || "").toLowerCase().startsWith("desp");
