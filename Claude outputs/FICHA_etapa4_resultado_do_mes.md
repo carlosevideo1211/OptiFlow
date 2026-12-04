@@ -86,3 +86,5 @@ conferir dezembro no OptiFlow e no Centofin lado a lado. Só publico com o seu "
     - taxa: Centofin R$ 96 × OptiFlow R$ 88,40;
     - a retirada de R$ 100 está só no Centofin.
 - Banco: `PREPARADA_resultado_taxas_cartao.sql` (3 colunas em lab_ajustes + taxas 2/4/13 da Castanho). Não aplicado.
+- 04/12/2026: Carlos "Sim, pode publicar" (custo pelo preço de compra confirmado). Taxas aplicadas
+  (`APLICADA_20261204_resultado_taxas_cartao.sql`, cópia em `backup_etapa4_20261204/`), commit no OptiFlow, site no ar.
