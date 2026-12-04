@@ -16,6 +16,7 @@ import { toLocalDateStr } from './crediario/crediarioTypes';
 import { fetchAllRows } from '../lib/fetchAll';
 import { AvisosPagar, ContasFixas, DespesaRapida, gerarContasFixas, useDespesasNovo } from './financeiro/DespesasNovo';
 import { avisosPagar, lerValor, RETIRADA } from './financeiro/despesas';
+import { ResultadoMes } from './financeiro/ResultadoTela';
 
 const CATEGORIAS_RECEITA = ['Venda','Crediário','Serviço','Outros'];
 const CATEGORIAS_DESPESA = ['Fornecedor','Aluguel','Salário','Água/Luz','Internet','Laboratório','Manutenção','Impostos','Outros'];
@@ -47,7 +48,7 @@ export default function FinanceiroPage() {
   const visualNovo = useVisualNovo(tenantId);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading]     = useState(true);
-  const [tab, setTab]             = useState<'caixa'|'lancamentos'|'receber'|'pagar'|'fluxo'|'resumo'>('lancamentos');
+  const [tab, setTab]             = useState<'caixa'|'lancamentos'|'receber'|'pagar'|'fluxo'|'resumo'|'resultado'>('lancamentos');
   // Visual novo: o Financeiro abre no Caixa do dia (Fase 5, 26/10/2026).
   useEffect(() => { if (visualNovo) setTab(t => t === 'lancamentos' ? 'caixa' : t); }, [visualNovo]);
   const [typeFilter, setTypeFilter]   = useState('');
@@ -346,6 +347,8 @@ export default function FinanceiroPage() {
           {k:'pagar',       l:'📤 Contas a Pagar'},
           {k:'fluxo',       l:'💰 Fluxo de Caixa'},
           {k:'resumo',      l:'📊 Resumo'},
+          // Etapa 4 (03/12/2026): resultado do mês, só o dono
+          ...(dono && ligado ? [{k:'resultado', l:'📈 Resultado'}] : []),
         ].map(t => (
           <button key={t.k} onClick={() => setTab(t.k as any)}
             style={{ padding:'10px 18px', background:'none', border:'none', cursor:'pointer',
@@ -609,6 +612,8 @@ export default function FinanceiroPage() {
           )}
         </div>
       )}
+
+      {tab === 'resultado' && dono && ligado && <ResultadoMes />}
 
       {/* ── RESUMO ── */}
       {tab === 'resumo' && (

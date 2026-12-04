@@ -23,8 +23,10 @@ async function emLotes(tabela: string, campos: string, campo: string, ids: strin
   return out;
 }
 
-/** O que cada venda / OS entregue mandou para o laboratório desde `inicio` (igual a montarItens da ponte). */
-async function carregarItens(tenantId: string, inicio: string, brinde: number) {
+/** O que cada venda / OS entregue mandou para o laboratório desde `inicio` (igual a montarItens da ponte).
+ *  `precoLente` (Etapa 4, resultado do mês): troca o preço da tabela do laboratório pelo custo de compra de cada lente. */
+export async function carregarItens(tenantId: string, inicio: string, brinde: number,
+  precoLente?: (lab: { product_id: string; preco_par: number; nome?: string }[], prods: any[]) => Map<string, number>) {
   const desdeUTC = `${inicio}T04:00:00Z`;
   const [prods, vendas0, ligadas, oss0, lab, forn] = await Promise.all([
     fetchAllRows<any>((rf, rt) => supabase.from('products').select('id, name, category, cost_price').eq('tenant_id', tenantId).range(rf, rt)),
@@ -33,7 +35,7 @@ async function carregarItens(tenantId: string, inicio: string, brinde: number) {
     fetchAllRows<any>((rf, rt) => supabase.from('sales').select('os_id').eq('tenant_id', tenantId).not('os_id', 'is', null).neq('status', 'cancelada').range(rf, rt)),
     fetchAllRows<any>((rf, rt) => supabase.from('service_orders').select('id, os_number, created_at, status, total, entrada, lab_name')
       .eq('tenant_id', tenantId).gte('created_at', desdeUTC).range(rf, rt)),
-    supabase.from('lab_produto').select('product_id, preco_par').eq('tenant_id', tenantId),
+    supabase.from('lab_produto').select(precoLente ? 'product_id, preco_par, nome' : 'product_id, preco_par').eq('tenant_id', tenantId),
     supabase.from('lentes_fornecedor_fora').select('padrao').eq('tenant_id', tenantId).maybeSingle(),
   ]);
   const vendas = vendas0.filter(v => v.status !== 'cancelada');
@@ -50,7 +52,8 @@ async function carregarItens(tenantId: string, inicio: string, brinde: number) {
   for (const v of vendas) v.fora = !!v.os_id && re.test(labDaOs.get(v.os_id) || '');
   for (const o of oss) o.fora = re.test(o.lab_name || '');
   return montarItensPuro({ produtos: new Map(prods.map(p => [p.id, p])), vendas, itensVenda, oss, itensOs, brinde,
-    labPreco: new Map((lab.data || []).map((r: any) => [r.product_id, Number(r.preco_par || 0)])) });
+    labPreco: precoLente ? precoLente((lab.data || []) as any[], prods)
+      : new Map((lab.data || []).map((r: any) => [r.product_id, Number(r.preco_par || 0)])) });
 }
 
 export function ContaLab({ prods }: { prods: Prod[] }) {
