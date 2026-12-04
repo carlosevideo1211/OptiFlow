@@ -17,6 +17,7 @@ import { diasRestantes } from '../utils/adminDates';
 // via toISOString() (que converte pra UTC e adianta o dia a partir de ~20h
 // em Manaus). toLocalDateStr() ja existe em crediarioTypes.ts.
 import { toLocalDateStr } from './crediario/crediarioTypes';
+import { AvisosInicio } from './financeiro/CartaoParaHoje';
 
 interface MonthPoint { label: string; total: number; key: string; }
 
@@ -194,6 +195,9 @@ export default function DashboardPage() {
           Visão geral do negócio em tempo real
         </p>
       </div>
+
+      {/* Etapa 5 (04/12/2026): cartão "Para hoje", só o dono e só onde está ligado */}
+      <AvisosInicio />
 
 
 
