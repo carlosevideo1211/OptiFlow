@@ -11,6 +11,7 @@ import { carregarItens } from '../lab/ContaLabTela';
 import { abrirDocumentoImprimivel, getCabecalhoLoja, printBaseStyle } from '../../utils/printDoc';
 import { calcularResultado, diaManaus, nomeForma, nomeMes, precoCompraLentes, somarMes, type Taxas } from './resultado';
 import { RETIRADA, lerValor } from './despesas';
+import { SaudeEmpresa } from './SaudeEmpresa';
 
 const R$ = (v: number) => (v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const dataBR = (iso: string) => iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : '';
@@ -115,6 +116,7 @@ export function ResultadoMes() {
 
   return (
     <div>
+      <SaudeEmpresa />
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
         <button className="btn btn-secondary" onClick={() => setMes(somarMes(mes, -1))}>◀</button>
         <b style={{ fontSize: 16, minWidth: 150, textAlign: 'center' }}>{nomeMes(mes)}</b>

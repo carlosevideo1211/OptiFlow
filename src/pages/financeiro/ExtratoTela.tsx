@@ -41,6 +41,13 @@ export function LerExtrato({ aoFechar, aoLancar }: { aoFechar: () => void; aoLan
       }
       const movs: Mov[] = (data?.movimentos || []).map((m: any) => ({ data: m.data, valor: Number(m.valor), descricao: m.descricao || '', id: m.id || '' }));
       if (!movs.length) throw new Error('Não achei movimentos nesse arquivo.');
+      // Etapa 7: o último saldo do extrato vai para a "Saúde da empresa" (só se for mais novo que o guardado)
+      if (data?.saldo?.data && isFinite(Number(data.saldo.valor))) {
+        const { data: atual } = await supabase.from('saldo_banco').select('data').eq('tenant_id', tenantId).eq('conta', conta).maybeSingle();
+        if (!atual || String((atual as any).data) <= data.saldo.data)
+          await supabase.from('saldo_banco').upsert({ tenant_id: tenantId, conta, valor: Number(data.saldo.valor), data: data.saldo.data,
+            origem: 'extrato', updated_at: new Date().toISOString() }, { onConflict: 'tenant_id,conta' });
+      }
       const desde = movs.map(m => m.data).sort()[0];
       const inicio = new Date(Date.parse(desde + 'T12:00:00Z') - 6 * 864e5).toISOString().slice(0, 10);
       const [lancs, labMovs, regras, aj] = await Promise.all([

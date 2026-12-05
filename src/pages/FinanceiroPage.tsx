@@ -52,6 +52,8 @@ export default function FinanceiroPage() {
   const [tab, setTab]             = useState<'caixa'|'lancamentos'|'receber'|'pagar'|'fluxo'|'resumo'|'resultado'>('lancamentos');
   // Visual novo: o Financeiro abre no Caixa do dia (Fase 5, 26/10/2026).
   useEffect(() => { if (visualNovo) setTab(t => t === 'lancamentos' ? 'caixa' : t); }, [visualNovo]);
+  // vindo do Início ("❤️ Saúde da empresa"): abre direto no Resultado
+  useEffect(() => { if (new URLSearchParams(window.location.search).get('aba') === 'resultado') setTab('resultado'); }, []);
   const [typeFilter, setTypeFilter]   = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [search, setSearch]       = useState('');
