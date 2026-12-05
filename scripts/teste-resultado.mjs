@@ -77,11 +77,13 @@ assert.equal(s.taxas, 0); assert.equal(s.semTaxas, true); assert.equal(s.emAndam
 const z = calcularResultado({ mes: "2027-05", hoje: "2027-05-01", vendas: [], itens: [], lancs: [], taxas: T });
 assert.equal(z.ticket, 0); assert.equal(z.margemPct, 0);
 
-// preço de compra: dos Ajustes; sem preço lá, o do cadastro
-const pc = precoCompraLentes([{ product_id: "a", nome: "Mf Foto Blu" }, { product_id: "b", nome: "Mf Br Ar" }],
-  [{ id: "a", cost_price: 86.6 }, { id: "b", cost_price: "55" }], { "Mf Foto Blu": 70 });
-assert.equal(pc.get("a"), 70); assert.equal(pc.get("b"), 55);
-assert.equal(precoCompraLentes([{ product_id: "a", nome: "X" }], [], null).get("a"), 0);
+// preço de compra: dos Ajustes (pelo nome do CADASTRO de produtos, sem ligar para espaço e maiúscula); sem preço lá, o do cadastro.
+// lab_produto não tem nome (05/12/2026: pedir "nome" ao banco zerava o custo das lentes).
+const pc = precoCompraLentes([{ product_id: "a" }, { product_id: "b" }, { product_id: "c" }],
+  [{ id: "a", name: "Mf Foto Blu", cost_price: 86.6 }, { id: "b", name: "Mf Br Ar", cost_price: "55" }, { id: "c", name: "Mf Br ", cost_price: 9 }],
+  { "Mf Foto Blu": 70, "Mf Br": 45 });
+assert.equal(pc.get("a"), 70); assert.equal(pc.get("b"), 55); assert.equal(pc.get("c"), 45);
+assert.equal(precoCompraLentes([{ product_id: "a" }], [], null).get("a"), 0);
 
 assert.equal(nomeMes("2026-12"), "dezembro de 2026");
 assert.equal(somarMes("2026-12", 1), "2027-01");

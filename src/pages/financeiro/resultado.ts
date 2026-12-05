@@ -37,11 +37,17 @@ export const NOME_FORMA: Record<string, string> = { crediario: 'Crediário', cre
   dinheiro: 'Dinheiro', pix: 'Pix', 'a vista': 'À vista', transferencia: 'Transferência', boleto: 'Boleto' };
 export function nomeForma(f: string | null | undefined) { const k = sem(f || '').trim(); return NOME_FORMA[k] || (f || 'Sem forma'); }
 
-/** Preço de compra do par de cada lente do estoque próprio (product_id -> R$), para montarItensPuro. */
-export function precoCompraLentes(lab: { product_id: string; nome?: string }[], prods: { id: string; cost_price?: any }[],
+/** Preço de compra do par de cada lente do estoque próprio (product_id -> R$), para montarItensPuro.
+ *  O nome vem do cadastro de produtos (lab_produto NÃO tem coluna nome: em 05/12/2026 isso zerava o custo das lentes). */
+export function precoCompraLentes(lab: { product_id: string }[], prods: { id: string; name?: string; cost_price?: any }[],
   precos: Record<string, number> | null | undefined) {
-  const custoCad = new Map(prods.map(p => [p.id, n(p.cost_price)]));
-  return new Map(lab.map(l => [l.product_id, n((precos || {})[l.nome || ''] ?? custoCad.get(l.product_id))]));
+  const porNome = new Map(Object.entries(precos || {}).map(([k, v]) => [k.trim().toLowerCase(), n(v)]));
+  const prod = new Map(prods.map(p => [p.id, p]));
+  return new Map(lab.map(l => {
+    const p = prod.get(l.product_id);
+    const nome = String(p?.name || '').trim().toLowerCase();
+    return [l.product_id, porNome.has(nome) ? porNome.get(nome)! : n(p?.cost_price)];
+  }));
 }
 
 /** Custo de um item pela regra A (o campo `laboratorio` vem com o preço de compra, ver precoCompraLentes). */

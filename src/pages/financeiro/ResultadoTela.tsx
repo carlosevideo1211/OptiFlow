@@ -76,7 +76,7 @@ export function ResultadoMes() {
       .sort((a: any, b: any) => (a.paid_at || '').localeCompare(b.paid_at || ''));
     const body = `<div class="print-page">${getCabecalhoLoja(loja as any, 'RESULTADO DO MÊS — ' + nomeMes(mes).toUpperCase())}
       ${r.emAndamento ? '<p><b>O mês ainda não fechou</b> (até ' + dataBR(hoje) + ').</p>' : ''}
-      <table>${lin('Vendeu (' + r.qtdVendas + ' vendas)', r.vendeu)}${lin('− Custo do que vendeu (lentes e armações)', r.custo)}
+      <table>${lin('Vendeu (' + r.qtdVendas + ' vendas)', r.vendeu)}${lin('− Custo do que vendeu (total)', r.custo)}${lin('&nbsp;&nbsp;&nbsp;· Lentes', r.custoLentes)}${lin('&nbsp;&nbsp;&nbsp;· Armações', r.custoArmacoes)}${r.custoOutros ? lin('&nbsp;&nbsp;&nbsp;· Outros produtos', r.custoOutros) : ''}
       ${lin('− Taxa do cartão', r.taxas)}${lin('= Sobrou das vendas (' + String(r.margemPct).replace('.', ',') + '%)', r.sobrouVendas, true)}
       ${lin('− Despesas', r.despesas)}${lin('= Lucro da loja', r.lucro, true)}${lin('− Você tirou', r.retirada)}
       ${lin('− Empréstimos e parcelas', r.parcelas)}${lin('= Sobrou de verdade', r.sobrou, true)}</table>
@@ -89,7 +89,7 @@ export function ResultadoMes() {
       fornecedor local entra nas despesas. Crediário conta inteiro no dia da venda. Emitido em ${dataBR(hoje)} pelo OptiFlow.</p></div>`;
     abrirDocumentoImprimivel({ title: 'Resultado ' + nomeMes(mes), filename: `resultado-${mes}.pdf`, css: printBaseStyle, body,
       excel: { filename: `contadora-${mes}.xlsx`, planilhas: [
-        { nome: 'Resultado', larguras: [42, 16], linhas: [['Resultado de ' + nomeMes(mes), ''], ['Vendeu', r.vendeu], ['Custo do que vendeu', r.custo],
+        { nome: 'Resultado', larguras: [42, 16], linhas: [['Resultado de ' + nomeMes(mes), ''], ['Vendeu', r.vendeu], ['Custo do que vendeu (total)', r.custo], ['  Lentes', r.custoLentes], ['  Armações', r.custoArmacoes], ['  Outros produtos', r.custoOutros],
           ['Taxa do cartão', r.taxas], ['Sobrou das vendas', r.sobrouVendas], ['Despesas', r.despesas], ['Lucro da loja', r.lucro],
           ['Você tirou', r.retirada], ['Empréstimos e parcelas', r.parcelas], ['Sobrou de verdade', r.sobrou], ['Dinheiro que entrou', r.entrou]] },
         { nome: 'Vendas', larguras: [12, 10, 30, 18, 8, 14], linhas: [['Data', 'Venda', 'Cliente', 'Forma', 'Vezes', 'Valor'],
@@ -107,6 +107,10 @@ export function ResultadoMes() {
       fontSize: o.forte ? 15 : 13.5, fontWeight: o.forte ? 800 : 400 }}>
       <span>{t}{o.sub ? <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 400 }}>{o.sub}</div> : null}</span>
       <b style={{ color: o.cor, whiteSpace: 'nowrap' }}>{R$(v)}</b></div>;
+  // parte de uma linha (ex.: custo das lentes e das armações), um pouco para dentro
+  const parte = (t: string, v: number) =>
+    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '3px 0 3px 16px', fontSize: 12.5, color: 'var(--text-muted)' }}>
+      <span>· {t}</span><span style={{ whiteSpace: 'nowrap' }}>{R$(v)}</span></div>;
   const cor = (v: number) => v >= 0 ? '#22c55e' : '#ef4444';
 
   return (
@@ -126,7 +130,10 @@ export function ResultadoMes() {
           <div className="card" style={{ padding: 16 }}>
             <b style={{ fontSize: 15 }}>📈 Quanto a loja ganhou</b>
             {linha(`Vendeu (${r.qtdVendas} vendas)`, r.vendeu, { sub: 'crediário conta inteiro no dia da venda' })}
-            {linha('− Custo do que vendeu', r.custo, { sub: `lentes ${R$(r.custoLentes)} · armações ${R$(r.custoArmacoes)}${r.custoOutros ? ' · outros ' + R$(r.custoOutros) : ''}` })}
+            {linha('− Custo do que vendeu (total)', r.custo)}
+            {parte('Lentes', r.custoLentes)}
+            {parte('Armações', r.custoArmacoes)}
+            {r.custoOutros > 0 && parte('Outros produtos', r.custoOutros)}
             {linha('− Taxa do cartão', r.taxas, { sub: r.semTaxas ? '⚠️ informe as taxas da maquininha abaixo' : undefined })}
             {linha(`= Sobrou das vendas (${String(r.margemPct).replace('.', ',')}%)`, r.sobrouVendas, { forte: true })}
             {linha('− Despesas', r.despesas, { sub: r.despesasPorCategoria.slice(0, 5).map(d => `${d.categoria} ${R$(d.valor)}`).join(' · ') || 'nenhuma paga no mês' })}
