@@ -11,10 +11,10 @@
 
 export type ItemLab = { origem: string; numero: string; data: string; categoria: string; laboratorio?: number };
 export type MovConta = { id?: string; data: string; tipo: 'passei' | 'solar' | 'compra' | 'ajuste' | string; valor: number;
-  descricao?: string };
+  descricao?: string; otica?: string | null };   // otica: de qual ótica é o pagamento (tipo 'solar'; vazio = Solar)
 export type EnvioLab = { delta: any; valor_par: any; loja?: string | null; created_at: string };
 
-export const NOME_TIPO: Record<string, string> = { passei: '✅ Passei para o laboratório', solar: '🏪 A Solar pagou',
+export const NOME_TIPO: Record<string, string> = { passei: '✅ Passei para o laboratório', solar: '🏪 A ótica pagou',
   compra: '🛒 Compra paga pelo laboratório', ajuste: '✏️ Acerto do saldo' };
 
 const r2 = (v: number) => Math.round((v || 0) * 100) / 100;
@@ -30,8 +30,10 @@ export function resumoConta(e: { inicio: string; hoje: string; itens: ItemLab[];
   const devidoMes = r2(itens.filter((i) => i.data >= mes).reduce((t, i) => t + Number(i.laboratorio || 0), 0));
   const movs = e.movs.filter((m) => m.data >= e.inicio);
   const soma = (t: string) => r2(movs.filter((m) => m.tipo === t).reduce((s, m) => s + Number(m.valor || 0), 0));
-  const passado = soma('passei'), solarPagou = soma('solar'), compras = soma('compra'), ajustes = soma('ajuste');
-  const saldo = r2(passado + solarPagou - compras + ajustes);
+  // 'solar' = "a ótica pagou": todas as óticas entram no saldo; o "Solar deve" usa só os da Solar (Etapa 8, 05/12/2026)
+  const passado = soma('passei'), oticasPagaram = soma('solar'), compras = soma('compra'), ajustes = soma('ajuste');
+  const solarPagou = r2(movs.filter((m) => m.tipo === 'solar' && (m.otica || 'solar') === 'solar').reduce((s, m) => s + Number(m.valor || 0), 0));
+  const saldo = r2(passado + oticasPagaram - compras + ajustes);
   const solarRecebeu = r2(e.envios.filter((x) => x.loja === 'solar' && diaManaus(x.created_at) >= e.inicio)
     .reduce((t, x) => t + -Number(x.delta || 0) * Number(x.valor_par || 0) / 2, 0));
   // por venda (mais recentes primeiro)
@@ -49,7 +51,7 @@ export function resumoConta(e: { inicio: string; hoje: string; itens: ItemLab[];
   const custo = e.custoCompra ? r2(e.custoCompra) : 0;
   return {
     inicio: e.inicio, devido, devidoMes, passado, falta: r2(devido - passado), solarRecebeu, solarPagou,
-    solarDeve: r2(solarRecebeu - solarPagou), compras, ajustes, saldo, vendas,
+    solarDeve: r2(solarRecebeu - solarPagou), oticasPagaram, compras, ajustes, saldo, vendas,
     movimentos: [...movs].sort((a, b) => b.data.localeCompare(a.data)),
     compra: { custo, faltaNaConta: r2(Math.max(0, custo - saldo)) },
   };

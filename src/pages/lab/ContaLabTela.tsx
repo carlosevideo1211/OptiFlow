@@ -1,5 +1,6 @@
 // 💰 Conta do laboratório (Etapa 2 do cronograma estoque e financeiro no OptiFlow, 03/12/2026, ficha aprovada pelo Carlos).
 // Regras em ./contaLab.ts. As vendas são montadas com montarItensPuro, o mesmo cálculo que a ponte manda ao Centofin.
+import { nomeLoja } from './oticasLista';
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
@@ -73,7 +74,7 @@ export function ContaLab({ prods }: { prods: Prod[] }) {
       if (!inicio) { setDados({ inicio: null, itens: [], movs: [], envios: [] }); return; }
       const [itens, movs, envios] = await Promise.all([
         carregarItens(tenantId, inicio, Number((aj as any)?.armacao_lab || 0)),
-        fetchAllRows<any>((rf, rt) => supabase.from('lab_caixa_mov').select('id, data, tipo, valor, descricao').eq('tenant_id', tenantId).range(rf, rt)),
+        fetchAllRows<any>((rf, rt) => supabase.from('lab_caixa_mov').select('id, data, tipo, valor, descricao, otica').eq('tenant_id', tenantId).range(rf, rt)),
         fetchAllRows<any>((rf, rt) => supabase.from('lab_mov').select('delta, valor_par, loja, created_at').eq('tenant_id', tenantId)
           .eq('motivo', 'envio').gte('created_at', `${inicio}T04:00:00Z`).range(rf, rt)),
       ]);
@@ -126,7 +127,7 @@ export function ContaLab({ prods }: { prods: Prod[] }) {
         {cartao('As vendas mandaram', r.devido, `${r.vendas.length} vendas`)}
         {cartao('Já passei', r.passado, 'da conta da loja')}
         {cartao('Falta passar', r.falta, r.falta > 0 ? 'passe para a conta do laboratório' : 'tudo em dia', r.falta > 0 ? '#d97706' : '#22c55e')}
-        {cartao('Saldo da conta', r.saldo, 'passei + Solar − compras')}
+        {cartao('Saldo da conta', r.saldo, 'passei + óticas − compras')}
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
         <button className="btn btn-primary" onClick={() => abrir('passei')}>✅ Passei</button>
@@ -165,7 +166,7 @@ export function ContaLab({ prods }: { prods: Prod[] }) {
       <div className="card" style={{ padding: 14, marginBottom: 12 }}><b>📒 Anotado ({r.movimentos.length})</b>
         {r.movimentos.length ? r.movimentos.map(m => <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '6px 0',
           borderTop: '1px solid var(--border)', fontSize: 13.5, alignItems: 'center' }}>
-          <span>{dataBR(m.data)} · {NOME_TIPO[m.tipo] || m.tipo}{m.descricao ? <span style={{ color: 'var(--text-muted)', fontSize: 12.5 }}> · {m.descricao}</span> : null}</span>
+          <span>{dataBR(m.data)} · {m.tipo === 'solar' ? `🏪 ${m.otica && m.otica !== 'solar' ? nomeLoja(m.otica) : 'A Solar'} pagou` : NOME_TIPO[m.tipo] || m.tipo}{m.descricao ? <span style={{ color: 'var(--text-muted)', fontSize: 12.5 }}> · {m.descricao}</span> : null}</span>
           <span style={{ whiteSpace: 'nowrap' }}><b>{R$(m.tipo === 'compra' ? -m.valor : m.valor)}</b>
             <button className="btn btn-secondary" style={{ padding: '0 8px', marginLeft: 8 }} title="Desfazer" onClick={() => desfazer(m)}>✖</button></span></div>)
           : <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 6 }}>Nada anotado ainda.</div>}

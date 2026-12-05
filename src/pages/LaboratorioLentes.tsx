@@ -5,7 +5,8 @@
 //  - Relatório do mês: o que o laboratório vendeu para as lojas (pares e R$, por lente e por loja, graus que mais saíram).
 //  - Lista de compra: só os graus que giram (saíram 2+ nos últimos 90 dias), para cobrir N meses; parados ficam de fora.
 //  - Viagem (03/12/2026): o que levar de casa para a Castanho (quantidade certa da prateleira + OS que esperam lente da
-//    casa); "Levei" registra o envio. Liga depois da contagem de 21/12 (tabelas lentes_viagem / lentes_quantidade_certa).
+//    casa); "Levei" registra o envio.
+//  - Óticas (Etapa 8, 05/12/2026): as óticas que compram do laboratório (lab_oticas), a nota e o "a ótica pagou". Liga depois da contagem de 21/12 (tabelas lentes_viagem / lentes_quantidade_certa).
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
@@ -16,17 +17,16 @@ import { abrirDocumentoImprimivel } from '../utils/printDoc';
 import { carregarViagem, type Viagem as DadosViagem } from '../../supabase/functions/centofin-sync/viagem.ts';
 import { AjustesLab, ListaCompraGrande, QuantoSaiu } from './lab/CompraGrandeTelas';
 import { ContaLab } from './lab/ContaLabTela';
+import { LOJAS, definirOticas, nomeLoja } from './lab/oticasLista';
+import { OticasTela } from './lab/OticasTela';
 
 interface LabProd { product_id: string; tipo: 'vs' | 'mf'; preco_par: number; nome: string; }
 interface Cel { esf: number; cil: number; adicao: number; olho: string; quantidade: number; }
 interface ItemEnvio { product_id: string; esf: number; cil: number; adicao: number; olho: string; qtd: number; }
 type Modo = 'enviar' | 'entrada' | 'saida' | 'contagem';
 
-export const LOJAS = [
-  { id: 'castanho', nome: 'Ótica Evangelista (Castanho)', curto: 'Castanho' },
-  { id: 'solar', nome: 'Ótica Solar', curto: 'Solar' },
-];
-const nomeLoja = (id: string) => LOJAS.find(l => l.id === id)?.curto || id;
+// as lojas e óticas para onde o laboratório manda lentes (Etapa 8: as óticas vêm de lab_oticas)
+export { LOJAS };
 const CILS = [0, -0.25, -0.5, -0.75, -1, -1.25, -1.5, -1.75, -2];
 const ADDS = [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3];
 const faixa = (de: number, ate: number) => { const r: number[] = []; const p = de <= ate ? 0.25 : -0.25; for (let v = de; p > 0 ? v <= ate + 1e-9 : v >= ate - 1e-9; v += p) r.push(Math.round(v * 100) / 100); return r; };
@@ -47,7 +47,7 @@ const CSS_DOC = `body{font-family:Arial,sans-serif;color:#000;font-size:13px} h2
 
 export default function LaboratorioLentes() {
   const { tenantId } = useAuth();
-  const [aba, setAba] = useState<'estoque' | 'viagem' | 'relatorio' | 'compra' | 'conta' | 'envios'>('estoque');
+  const [aba, setAba] = useState<'estoque' | 'viagem' | 'relatorio' | 'compra' | 'conta' | 'envios' | 'oticas'>('estoque');
   const [prods, setProds] = useState<LabProd[]>([]);
   const [prodId, setProdId] = useState('');
   const [cels, setCels] = useState<Record<string, Cel>>({});
@@ -57,6 +57,12 @@ export default function LaboratorioLentes() {
   const [loja, setLoja] = useState('castanho');
   const [obs, setObs] = useState('');
   const [enviando, setEnviando] = useState(false);
+  const [dataEnvio, setDataEnvio] = useState(toLocalDateStr());   // dia da venda (para lançar vendas de dias passados)
+  const [, setVersaoLojas] = useState(0);
+  const carregarOticas = async () => {
+    const { data, error } = await supabase.from('lab_oticas').select('chave, nome, whatsapp, inicio, ativo').eq('tenant_id', tenantId);
+    if (!error) { definirOticas((data || []) as any); setVersaoLojas(v => v + 1); }
+  };
   const [verAjustes, setVerAjustes] = useState(false);
   const [versaoAj, setVersaoAj] = useState(0);   // muda ao salvar os Ajustes: recarrega lista e relatório
   const prod =prods.find(p => p.product_id === prodId);
@@ -64,6 +70,7 @@ export default function LaboratorioLentes() {
 
   useEffect(() => {
     if (!tenantId) return;
+    carregarOticas();
     (async () => {
       const { data, error } = await supabase.from('lab_produto').select('product_id, tipo, preco_par').eq('tenant_id', tenantId);
       if (error) { toast.error(error.message); setCarregando(false); return; }
@@ -219,19 +226,22 @@ export default function LaboratorioLentes() {
   const confirmarEnvio = async () => {
     if (!cesta.length) return;
     const lj = LOJAS.find(l => l.id === loja)!;
-    const extra = loja === 'castanho' ? '\nAs lentes já entram no estoque da loja Castanho.' : '\nA Solar não tem estoque por grau: fica registrada só a saída do laboratório.';
-    if (!window.confirm(`Enviar para ${lj.nome}:\n${totCesta.pecas} lentes (${pares(totCesta.pecas)} pares) = ${R$(totCesta.valor)}${extra}\n\nConfirmar?`)) return;
-    if (await registrarEnvio(loja, cesta, obs.trim())) { setCesta([]); setObs(''); }
+    const extra = loja === 'castanho' ? '\nAs lentes já entram no estoque da loja Castanho.' : `\nA ${lj.curto} compra pelo preço da tabela: entra na conta dela (aba 🏪 Óticas).`;
+    const dia = dataEnvio && dataEnvio !== toLocalDateStr() ? `\nDia da venda: ${dataEnvio.split('-').reverse().join('/')}` : '';
+    if (!window.confirm(`Enviar para ${lj.nome}:\n${totCesta.pecas} lentes (${pares(totCesta.pecas)} pares) = ${R$(totCesta.valor)}${extra}${dia}\n\nConfirmar?`)) return;
+    if (await registrarEnvio(loja, cesta, obs.trim(), dataEnvio)) { setCesta([]); setObs(''); setDataEnvio(toLocalDateStr()); }
   };
   // Registra o envio (tira de casa; na Castanho põe na loja) e imprime a folha. Usado pela cesta e pelo "Levei" da viagem.
-  const registrarEnvio = async (lojaId: string, itens: ItemEnvio[], texto: string): Promise<boolean> => {
+  const registrarEnvio = async (lojaId: string, itens: ItemEnvio[], texto: string, dia?: string): Promise<boolean> => {
     const lj = LOJAS.find(l => l.id === lojaId)!;
     setEnviando(true);
-    const { data, error } = await supabase.rpc('lab_enviar', { p_loja: lj.id, p_loja_nome: lj.nome, p_itens: itens, p_obs: texto });
+    const passado = !!dia && dia < toLocalDateStr();
+    const { data, error } = await supabase.rpc('lab_enviar', { p_loja: lj.id, p_loja_nome: lj.nome, p_itens: itens, p_obs: texto,
+      ...(passado ? { p_data: dia } : {}) });
     setEnviando(false);
     if (error) { toast.error('Não registrou: ' + error.message); return false; }
     toast.success(`Envio nº ${data.numero} registrado ✓`);
-    imprimirGuia({ numero: data.numero, loja_nome: lj.nome, created_at: new Date().toISOString(), obs: texto, valor: data.valor, pecas: data.pecas },
+    imprimirGuia({ numero: data.numero, loja_nome: lj.nome, created_at: passado ? `${dia}T16:00:00Z` : new Date().toISOString(), obs: texto, valor: data.valor, pecas: data.pecas },
       itens.map(i => ({ ...i, valor_par: prodDe(i.product_id)?.preco_par || 0 })));
     carregar();
     return true;
@@ -290,7 +300,7 @@ export default function LaboratorioLentes() {
   return (
     <div>
       <div style={{ display: 'flex', gap: 0, marginBottom: 14, borderBottom: '2px solid var(--border)', flexWrap: 'wrap' }}>
-        {btnAba('estoque', '📦 Estoque e envio')}{btnAba('viagem', '🧳 Viagem')}{btnAba('relatorio', '📊 Relatório do mês')}{btnAba('compra', '🛒 Lista de compra')}{btnAba('conta', '💰 Conta do laboratório')}{btnAba('envios', '🧾 Envios feitos')}
+        {btnAba('estoque', '📦 Estoque e envio')}{btnAba('viagem', '🧳 Viagem')}{btnAba('relatorio', '📊 Relatório do mês')}{btnAba('compra', '🛒 Lista de compra')}{btnAba('conta', '💰 Conta do laboratório')}{btnAba('envios', '🧾 Envios feitos')}{btnAba('oticas', '🏪 Óticas')}
         <div style={{ flex: 1 }} />
         <button onClick={() => setVerAjustes(v => !v)} title="Preços de compra, data do pedido, fornecedor local e mínimo da prateleira"
           style={{ padding: '9px 12px', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: 13, background: verAjustes ? '#0e7490' : 'transparent', color: verAjustes ? 'white' : 'var(--text-muted)', borderRadius: '6px 6px 0 0' }}>⚙️ Ajustes</button>
@@ -324,7 +334,10 @@ export default function LaboratorioLentes() {
             <button className="btn btn-secondary" onClick={() => setCesta([])}>Limpar</button>
             <button className="btn btn-primary" disabled={enviando} onClick={confirmarEnvio}>{enviando ? 'Registrando…' : '✅ Confirmar envio e imprimir'}</button>
           </div>
-          <input className="form-input" placeholder="Observação (opcional): ex. OS 1234, entregue por João" value={obs} onChange={e => setObs(e.target.value)} style={{ marginBottom: 8 }} />
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+            <input className="form-input" placeholder="Observação (opcional): ex. OS 1234, entregue por João" value={obs} onChange={e => setObs(e.target.value)} style={{ flex: '1 1 240px' }} />
+            <label style={{ fontSize: 13, display: 'flex', gap: 6, alignItems: 'center' }}>Dia <input className="form-input" type="date" value={dataEnvio} max={toLocalDateStr()}
+              onChange={e => setDataEnvio(e.target.value)} style={{ width: 150 }} /></label></div>
           <div style={{ maxHeight: 220, overflowY: 'auto', fontSize: 13 }}>
             {cesta.map((i, n) => { const p = prodDe(i.product_id); const tem = p?.product_id === prodId ? cels[chave(i.esf, i.cil, i.adicao, i.olho)]?.quantidade : undefined;
               return <div key={n} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '3px 0', borderTop: '1px solid var(--border)' }}>
@@ -365,6 +378,7 @@ export default function LaboratorioLentes() {
       {aba === 'compra' && <ListaCompraGrande key={versaoAj} prods={prods} />}
       {aba === 'conta' && <ContaLab key={versaoAj} prods={prods} />}
       {aba === 'envios' && <Envios prods={prods} imprimirGuia={imprimirGuia} aoDesfazer={carregar} />}
+      {aba === 'oticas' && <OticasTela prods={prods} aoMudar={carregarOticas} />}
     </div>
   );
 }
