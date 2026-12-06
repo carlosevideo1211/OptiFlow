@@ -171,9 +171,9 @@ export default function CaixaDoDia({ onMudou }: { onMudou?: () => void } = {}) {
   };
 
   const card = (l: string, v: string, c: string, sub?: string) => (
-    <div className="card" style={{ padding: 14, borderTop: '3px solid ' + c }}>
+    <div className="card" style={{ padding: 14, borderTop: c ? '3px solid ' + c : undefined }}>
       <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{l}</div>
-      <div style={{ fontSize: 18, fontWeight: 700, color: c }}>{v}</div>
+      <div style={{ fontSize: 18, fontWeight: 700, color: c || undefined }}>{v}</div>
       {sub && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{sub}</div>}
     </div>
   );
@@ -199,10 +199,10 @@ export default function CaixaDoDia({ onMudou }: { onMudou?: () => void } = {}) {
       )}
       {carregando ? <div className="empty-state"><p>Carregando...</p></div> : (<>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(170px,1fr))', gap: 12, marginBottom: 16 }}>
-          {card('Entradas do dia', formatBRL(totEntradas), '#22c55e', entradas.length + ' lançamento(s)')}
-          {card('Saídas do dia', formatBRL(totSaidas), '#f87171', saidas.length + ' lançamento(s)')}
-          {card('Saldo do dia', formatBRL(totEntradas - totSaidas), '#6366f1')}
-          {card('Dinheiro esperado na gaveta', formatBRL(esperado), '#f59e0b', 'troco + entradas − saídas em dinheiro')}
+          {card('Entradas do dia', formatBRL(totEntradas), '', entradas.length + ' lançamento(s)')}
+          {card('Saídas do dia', formatBRL(totSaidas), '', saidas.length + ' lançamento(s)')}
+          {card('Saldo do dia', formatBRL(totEntradas - totSaidas), totEntradas - totSaidas < 0 ? '#ef4444' : '')}
+          {card('Dinheiro esperado na gaveta', formatBRL(esperado), esperado < 0 ? '#ef4444' : '', 'troco + entradas − saídas em dinheiro')}
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(300px,1fr))', gap: 16, marginBottom: 16 }}>

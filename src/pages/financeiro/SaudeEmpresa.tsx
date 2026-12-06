@@ -62,6 +62,9 @@ export function SaudeEmpresa() {
   const [s, setS] = useState<Saude | null>(null);
   const [erro, setErro] = useState('');
   const [aberto, setAberto] = useState(true);
+  const [abrir, setAbrir] = useState<string | null>(null);
+  const [verBons, setVerBons] = useState(false);
+  const [verMeses, setVerMeses] = useState(false);
   const [editSaldo, setEditSaldo] = useState<string | null>(null);
   const [versao, setVersao] = useState(0);
 
@@ -84,27 +87,32 @@ export function SaudeEmpresa() {
   const p = s.pagar, em = s.empatar, rt = s.retirada, cr = s.crediario, dv = s.dividas;
   const lin = (t: string, v: string, forte = false) => <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13,
     padding: '3px 0', fontWeight: forte ? 700 : 400 }}><span>{t}</span><span style={{ whiteSpace: 'nowrap' }}>{v}</span></div>;
-  const bloco = (icone: string, titulo: string, sinal: Sinal, frase: string, corpo: ReactNode) =>
-    <div style={{ border: '1px solid var(--border)', borderLeft: `4px solid ${COR[sinal]}`, borderRadius: 8, padding: 12 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}><b style={{ fontSize: 14 }}>{icone} {titulo}</b><span>{ICONE[sinal]}</span></div>
-      <div style={{ fontSize: 13, margin: '6px 0', color: sinal === 'vermelho' ? COR.vermelho : undefined, fontWeight: sinal === 'vermelho' ? 600 : 400 }}>{frase}</div>
-      <div style={{ borderTop: '1px solid var(--border)', paddingTop: 4 }}>{corpo}</div>
+  // cada item numa linha (bolinha + frase); os detalhes abrem ao tocar. Os que estão bem ficam juntos numa linha só.
+  const bloco = (k: string, icone: string, titulo: string, sinal: Sinal, frase: string, corpo: ReactNode) =>
+    <div key={k} style={{ borderTop: '1px solid var(--border)', padding: '8px 0' }}>
+      <div style={{ display: 'flex', gap: 8, cursor: 'pointer', alignItems: 'baseline' }} onClick={() => setAbrir(abrir === k ? null : k)}>
+        <span>{ICONE[sinal]}</span>
+        <span style={{ fontSize: 13.5, flex: 1 }}><b>{icone} {titulo}:</b>{' '}
+          <span style={{ color: sinal === 'vermelho' ? COR.vermelho : undefined }}>{frase}</span></span>
+        <span style={{ fontSize: 12, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{abrir === k ? '▲' : 'ver ▼'}</span>
+      </div>
+      {abrir === k && <div style={{ maxWidth: 520, margin: '6px 0 2px 26px' }}>{corpo}</div>}
     </div>;
   const barra = (pct: number, cor: string) => <div style={{ height: 8, background: 'var(--border)', borderRadius: 4, margin: '6px 0' }}>
     <div style={{ width: `${Math.max(0, Math.min(100, pct))}%`, height: 8, background: cor, borderRadius: 4 }} /></div>;
 
   return (
-    <div className="card" style={{ padding: 16, marginBottom: 14, borderTop: `4px solid ${COR[s.geral]}` }}>
+    <div className="card" style={{ padding: 16, marginBottom: 14, borderTop: s.geral === 'vermelho' ? `3px solid ${COR.vermelho}` : undefined }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', cursor: 'pointer' }} onClick={() => setAberto(!aberto)}>
         <b style={{ fontSize: 16 }}>❤️ Saúde da empresa</b>
         <span style={{ fontSize: 20 }}>{ICONE[s.geral]}</span>
         <span style={{ flex: 1 }} />
         <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{aberto ? '▲ fechar' : '▼ abrir'}</span>
       </div>
-      <div style={{ fontSize: 14, marginTop: 6, fontWeight: 600, color: s.geral === 'vermelho' ? COR.vermelho : undefined }}>{s.frase}</div>
+      {!aberto && <div style={{ fontSize: 14, marginTop: 6, fontWeight: 600, color: s.geral === 'vermelho' ? COR.vermelho : undefined }}>{s.frase}</div>}
       {aberto && <>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(260px,1fr))', gap: 10, marginTop: 12 }}>
-          {bloco('💵', 'Dá para pagar o que vence?', p.sinal, p.frase, <>
+        {(() => { const itens = [
+          { s: p.sinal, el: bloco('pagar', '💵', 'Dá para pagar o que vence?', p.sinal, p.frase, <>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13, padding: '3px 0', alignItems: 'center', flexWrap: 'wrap' }}>
               <span>Tem no banco{p.saldoData ? ` (${p.saldoOrigem === 'digitado' ? 'digitado' : 'extrato'} de ${dataBR(p.saldoData).slice(0, 5)})` : ''}</span>
               {editSaldo === null
@@ -121,8 +129,8 @@ export function SaudeEmpresa() {
             {lin(p.sobra >= 0 ? '= Sobra' : '= Falta', R$(Math.abs(p.sobra)), true)}
             <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Não conta as vendas novas nem o dinheiro da gaveta.
               {p.saldoLab ? ` Conta do laboratório: ${R$(p.saldoLab.valor)} (guardado para o laboratório, fora desta conta).` : ''}</div>
-          </>)}
-          {bloco('👤', 'Quanto aguenta de retirada', rt.sinal, rt.frase, <>
+          </>) },
+          { s: rt.sinal, el: bloco('retirada', '👤', 'Quanto aguenta de retirada', rt.sinal, rt.frase, <>
             {lin(`Pode tirar em ${nomeMes(s.mesAMes[s.mesAMes.length - 1].mes).split(' ')[0]}`, R0(rt.aguenta), true)}
             {lin('Já tirou', R$(rt.tirou))}
             {barra(rt.aguenta > 0 ? rt.tirou / rt.aguenta * 100 : rt.tirou > 0 ? 100 : 0, COR[rt.sinal])}
@@ -130,29 +138,36 @@ export function SaudeEmpresa() {
               `tirou ${R0(rt.passado.tirou)}`)}
             <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Conta: o que a loja vende no ritmo do mês × o que sobra das vendas
               ({String(s.margemPct).replace('.', ',')}%) − contas fixas, despesas e empréstimos. Muda conforme as vendas.</div>
-          </>)}
-          {bloco('📊', 'Quanto vender para empatar', em.sinal, em.frase, <>
+          </>) },
+          { s: em.sinal, el: bloco('empatar', '📊', 'Quanto vender para empatar', em.sinal, em.frase, <>
             {lin('Precisa vender no mês', R0(em.empate), true)}
             {lin('Vendeu até hoje', R$(em.vendeu))}
             {barra(em.empate ? em.vendeu / em.empate * 100 : 100, COR[em.sinal])}
             {lin('Gastos do mês', R0(em.gastos))}
             <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Contas fixas {R0(em.fixasMes)} + outras despesas {R0(em.outras)}, divididos
               pelo que sobra das vendas ({String(em.margemPct).replace('.', ',')}%).</div>
-          </>)}
-          {bloco('📒', 'Crediário atrasado', cr.sinal, cr.frase, <>
+          </>) },
+          { s: cr.sinal, el: bloco('cred', '📒', 'Crediário atrasado', cr.sinal, cr.frase, <>
             {lin('A receber', R$(cr.aReceber))}
             {lin(`Atrasado (${String(cr.pct).replace('.', ',')}%)`, R$(cr.atrasado), true)}
             {barra(cr.pct, COR[cr.sinal])}
             {cr.antigo > 0 && lin('Carnês de mais de 1 ano', R$(cr.antigo))}
-          </>)}
-          {bloco('🏦', 'Dívidas', dv.sinal, dv.frase, <>
+          </>) },
+          { s: dv.sinal, el: bloco('dividas', '🏦', 'Dívidas', dv.sinal, dv.frase, <>
             {dv.linhas.map(l => <div key={l.nome}>{lin(`${l.nome}${l.ate ? ` (até ${mesCurto(l.ate)})` : ' (sem data para acabar)'}`, R$(l.falta))}</div>)}
             {dv.linhas.length > 0 && lin('Total', R$(dv.total), true)}
-          </>)}
-        </div>
+          </>) },
+          ];
+          const ruins = itens.filter(i => i.s !== 'verde'), bons = itens.filter(i => i.s === 'verde');
+          return <div style={{ marginTop: 10 }}>
+            {ruins.map(i => i.el)}
+            {bons.length > 0 && <div style={{ borderTop: '1px solid var(--border)', padding: '8px 0', fontSize: 13.5, cursor: 'pointer' }}
+              onClick={() => setVerBons(!verBons)}>🟢 {bons.length} em dia <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{verBons ? '▲' : 'ver ▼'}</span></div>}
+            {verBons && bons.map(i => i.el)}
+          </div>; })()}
         <div style={{ marginTop: 12, overflowX: 'auto' }}>
-          <b style={{ fontSize: 14 }}>📈 Mês a mês</b>
-          <table style={{ width: '100%', fontSize: 12.5, borderCollapse: 'collapse', marginTop: 6, minWidth: 330 }}>
+          <span style={{ fontSize: 13.5, cursor: 'pointer', fontWeight: 600 }} onClick={() => setVerMeses(!verMeses)}>📈 Mês a mês <span style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 400 }}>{verMeses ? '▲' : 'ver ▼'}</span></span>
+          {verMeses && <><table style={{ width: '100%', fontSize: 12.5, borderCollapse: 'collapse', marginTop: 6, minWidth: 330 }}>
             <thead><tr style={{ color: 'var(--text-muted)', textAlign: 'right' }}>
               <th style={{ textAlign: 'left', padding: 4 }}>Mês</th><th style={{ padding: 4, textAlign: 'right' }}>Vendeu</th><th style={{ padding: 4, textAlign: 'right' }}>Lucro</th>
               <th style={{ padding: 4, textAlign: 'right' }}>Aguentava</th><th style={{ padding: 4, textAlign: 'right' }}>Tirou</th></tr></thead>
@@ -164,7 +179,7 @@ export function SaudeEmpresa() {
               <td style={{ padding: 4, color: m.tirou !== null && m.aguentava !== null && m.tirou > m.aguentava ? COR.vermelho : undefined }}>{m.tirou === null ? '—' : R0(m.tirou)}</td>
             </tr>)}</tbody>
           </table>
-          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}>"—": mês sem as despesas lançadas no sistema. ⏳ mês em andamento.</div>
+          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}>"—": mês sem as despesas lançadas no sistema. ⏳ mês em andamento.</div></>}
         </div>
       </>}
     </div>

@@ -49,6 +49,8 @@ export default function FinanceiroPage() {
   const visualNovo = useVisualNovo(tenantId);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading]     = useState(true);
+  const [mais, setMais] = useState(false);
+  const [lancar, setLancar] = useState(false);
   const [tab, setTab]             = useState<'caixa'|'lancamentos'|'receber'|'pagar'|'fluxo'|'resumo'|'resultado'>('lancamentos');
   // Visual novo: o Financeiro abre no Caixa do dia (Fase 5, 26/10/2026).
   useEffect(() => { if (visualNovo) setTab(t => t === 'lancamentos' ? 'caixa' : t); }, [visualNovo]);
@@ -305,67 +307,70 @@ export default function FinanceiroPage() {
           <h1 className="page-title" style={{ display:'flex', alignItems:'center', gap:8 }}>
             <TrendingUp size={22}/> Financeiro
           </h1>
-          <p className="page-sub">Controle completo de receitas e despesas</p>
         </div>
-        <div style={{ display:'flex', gap:8, flexWrap:'wrap' }}>
-          {ligado && <button className="btn btn-primary" style={{ background:'linear-gradient(135deg,#f87171,#dc2626)' }}
-            onClick={() => setRapida(true)}>➖ Despesa</button>}
-          {/* Etapa 3B (04/12/2026): ler o extrato do banco, só o dono */}
-          {ligado && <button className="btn btn-secondary" onClick={() => setExtrato(true)}>🏦 Ler extrato</button>}
-          <button className="btn btn-secondary" onClick={exportCSV}><Download size={15}/> Exportar</button>
-          <button className="btn btn-secondary" style={{ color:'#f87171', borderColor:'rgba(248,113,113,.3)' }}
-            onClick={() => openNew('despesa')}>
-            <TrendingDown size={15}/> Nova Despesa
-          </button>
-          <button className="btn btn-primary" onClick={() => openNew('receita')}>
-            <Plus size={16}/> Nova Receita
-          </button>
+        {/* telas limpas (06/12/2026): uma ação principal ("+ Lançar"); o resto em "Mais opções" */}
+        <div style={{ display:'flex', gap:8, flexWrap:'wrap', position:'relative' }}>
+          <div style={{ position:'relative' }}>
+            <button className="btn btn-secondary" onClick={() => { setMais(!mais); setLancar(false); }}>Mais opções ▾</button>
+            {mais && <div className="card" style={{ position:'absolute', left:0, top:'110%', zIndex:30, padding:6, minWidth:190, display:'flex', flexDirection:'column', gap:4 }}>
+              {ligado && <button className="btn btn-secondary" onClick={() => { setMais(false); setExtrato(true); }}>🏦 Ler extrato</button>}
+              <button className="btn btn-secondary" onClick={() => { setMais(false); exportCSV(); }}><Download size={15}/> Exportar</button>
+              {ligado && <button className="btn btn-secondary" onClick={() => { setMais(false); openNew('despesa'); }}>📝 Despesa detalhada</button>}
+            </div>}
+          </div>
+          <div style={{ position:'relative' }}>
+            <button className="btn btn-primary" onClick={() => { setLancar(!lancar); setMais(false); }}><Plus size={16}/> Lançar</button>
+            {lancar && <div className="card" style={{ position:'absolute', right:0, top:'110%', zIndex:30, padding:6, minWidth:170, display:'flex', flexDirection:'column', gap:4 }}>
+              <button className="btn btn-secondary" onClick={() => { setLancar(false); openNew('receita'); }}>➕ Entrada</button>
+              <button className="btn btn-secondary" onClick={() => { setLancar(false); ligado ? setRapida(true) : openNew('despesa'); }}>➖ Despesa</button>
+            </div>}
+          </div>
         </div>
       </div>
 
-      {/* Stats */}
-      <div style={{ display:'grid', gridTemplateColumns: ligado ? 'repeat(auto-fit,minmax(150px,1fr))' : 'repeat(5,1fr)', gap:14, marginBottom:24 }}>
+      {/* Quadros: só os que ajudam a decidir; cor só quando é problema */}
+      <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))', gap:12, marginBottom:20 }}>
         {[
-          ...(ligado ? [
-            { icon:<Calendar size={20}/>, val:formatBRL(avisos.valorSemana), label:`Vence esta semana${avisos.atrasadas.length?` · ${avisos.atrasadas.length} atrasada${avisos.atrasadas.length>1?'s':''}`:''}`, color:avisos.atrasadas.length?'#ef4444':'#f59e0b' },
-            { icon:<Wallet size={20}/>, val:formatBRL(retiradasMes), label:'Retiradas do Mês (você)', color:'#8b5cf6' },
-          ] : []),
-          { icon:<TrendingUp size={20}/>,    val:formatBRL(receitasMes),  label:'Receitas do Mês',   color:'#22c55e' },
-          { icon:<TrendingDown size={20}/>,  val:formatBRL(despesasMes),  label:'Despesas do Mês',   color:'#f87171' },
-          { icon:<DollarSign size={20}/>,    val:formatBRL(saldoMes),     label:'Saldo do Mês',      color:saldoMes>=0?'#6366f1':'#f87171' },
-          { icon:<ArrowDownCircle size={20}/>,val:formatBRL(totalReceber),label:'A Receber',         color:'#22c55e' },
-          { icon:<ArrowUpCircle size={20}/>, val:formatBRL(totalPagar),   label:'A Pagar',           color:'#f59e0b' },
-        ].map((s,i) => (
-          <div key={i} className="card" style={{ padding:18, borderTop:'3px solid '+s.color }}>
-            <div style={{ color:s.color, marginBottom:6 }}>{s.icon}</div>
-            <div style={{ fontSize:15, fontWeight:700, color:s.color }}>{s.val}</div>
-            <div style={{ fontSize:12, color:'var(--text-muted)', marginTop:2 }}>{s.label}</div>
+          { val:formatBRL(saldoMes), label:'Saldo do mês', sub:`entrou ${formatBRL(receitasMes)} · saiu ${formatBRL(despesasMes)}`, ruim:saldoMes<0 },
+          { val:formatBRL(totalReceber), label:'A receber', sub:'', ruim:false },
+          { val:formatBRL(totalPagar), label:'A pagar', ruim:ligado && avisos.atrasadas.length>0,
+            sub: ligado ? `esta semana ${formatBRL(avisos.valorSemana)}${avisos.atrasadas.length?` · ${avisos.atrasadas.length} atrasada${avisos.atrasadas.length>1?'s':''}`:''}` : '' },
+          ...(ligado ? [{ val:formatBRL(retiradasMes), label:'Retiradas do mês (você)', sub:'', ruim:false }] : []),
+        ].map((c,i) => (
+          <div key={i} className="card" style={{ padding:'14px 16px', borderTop: c.ruim ? '3px solid #ef4444' : undefined }}>
+            <div style={{ fontSize:12.5, color:'var(--text-muted)' }}>{c.label}</div>
+            <div style={{ fontSize:18, fontWeight:700, color: c.ruim ? '#ef4444' : undefined }}>{c.val}</div>
+            {c.sub && <div style={{ fontSize:11.5, color: c.ruim ? '#ef4444' : 'var(--text-muted)', marginTop:2 }}>{c.sub}</div>}
           </div>
         ))}
       </div>
 
-      {/* Tabs */}
-      <div style={{ display:'flex', gap:4, marginBottom:20, borderBottom:'1px solid var(--border)', flexWrap:'wrap' }}>
-        {[
-          ...(visualNovo ? [{k:'caixa', l:'🧾 Caixa do dia'}] : []),
-          {k:'lancamentos', l:'📋 Lançamentos'},
-          {k:'receber',     l:'📥 Contas a Receber'},
-          {k:'pagar',       l:'📤 Contas a Pagar'},
-          {k:'fluxo',       l:'💰 Fluxo de Caixa'},
-          {k:'resumo',      l:'📊 Resumo'},
-          // Etapa 4 (03/12/2026): resultado do mês, só o dono
-          ...(dono && ligado ? [{k:'resultado', l:'📈 Resultado'}] : []),
-        ].map(t => (
-          <button key={t.k} onClick={() => setTab(t.k as any)}
-            style={{ padding:'10px 18px', background:'none', border:'none', cursor:'pointer',
-              fontSize:13, fontWeight:600,
-              color: tab===t.k ? '#6366f1' : 'var(--text-muted)',
-              borderBottom: tab===t.k ? '2px solid #6366f1' : '2px solid transparent',
-              whiteSpace:'nowrap' }}>
-            {t.l}
-          </button>
-        ))}
-      </div>
+      {/* 4 abas; dentro de cada uma, as partes em botõezinhos */}
+      {(() => {
+        const grupos = [
+          { k:'dia', l:'🧾 Dia a dia', partes:[...(visualNovo ? [{k:'caixa', l:'Caixa do dia'}] : []), {k:'lancamentos', l:'Lançamentos'}] },
+          { k:'rp', l:'📤 Receber e pagar', partes:[{k:'receber', l:'A receber'}, {k:'pagar', l:'A pagar'}] },
+          { k:'fluxo', l:'💰 Fluxo de caixa', partes:[{k:'fluxo', l:'Fluxo de caixa'}] },
+          { k:'res', l:'📊 Resultado', partes:[...(dono && ligado ? [{k:'resultado', l:'Resultado do mês'}] : []), {k:'resumo', l:'Resumo'}] },
+        ];
+        const atual = grupos.find(g => g.partes.some(p => p.k === tab)) || grupos[0];
+        return <>
+          <div style={{ display:'flex', gap:4, marginBottom:12, borderBottom:'1px solid var(--border)', flexWrap:'wrap' }}>
+            {grupos.map(g => (
+              <button key={g.k} onClick={() => setTab(g.partes[0].k as any)}
+                style={{ padding:'10px 18px', background:'none', border:'none', cursor:'pointer', fontSize:13, fontWeight:600,
+                  color: atual.k===g.k ? '#6366f1' : 'var(--text-muted)',
+                  borderBottom: atual.k===g.k ? '2px solid #6366f1' : '2px solid transparent', whiteSpace:'nowrap' }}>
+                {g.l}
+              </button>
+            ))}
+          </div>
+          {atual.partes.length > 1 && <div style={{ display:'flex', gap:6, marginBottom:16, flexWrap:'wrap' }}>
+            {atual.partes.map(p => <button key={p.k} className={tab===p.k ? 'btn btn-primary' : 'btn btn-secondary'}
+              style={{ padding:'4px 12px', fontSize:12.5 }} onClick={() => setTab(p.k as any)}>{p.l}</button>)}
+          </div>}
+        </>;
+      })()}
 
       {tab === 'caixa' && <CaixaDoDia onMudou={load} />}
 
