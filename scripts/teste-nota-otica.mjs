@@ -46,6 +46,9 @@ assert.deepEqual(nt.itens.map(i => [i.lente, i.precoPar, i.pares, i.total]),
 assert.deepEqual(nt.compras.map(x => [x.numero, x.data, x.valor]), [[2, "2026-12-02", 350], [3, "2026-12-08", 260]]);
 assert.equal(nt.pagouPeriodo, 400);
 assert.equal(nt.conta.falta, 710);
+// por pedido: cada compra com as lentes dela e o subtotal
+assert.deepEqual(nt.compras.map(c => [c.numero, c.pares, c.valor, c.itens.length]), [[2, 3, 350, 2], [3, 2, 260, 2]]);
+assert.deepEqual(nt.compras[1].itens.map(i => [i.lente, i.precoPar, i.total]), [["Mf Foto Ar", 140, 140], ["Mf Foto Ar", 120, 120]]);
 
 // semana de 07 a 13/12: só a compra de 08/12 e o pagamento de 08/12
 nt = montarNota({ otica: solar, envios, movs, pagamentos, nomes, de: "2026-12-07", ate: "2026-12-13" });

@@ -62,3 +62,5 @@ Respostas dele (05/12/2026):
 - Prévia: duas vendas de EXEMPLO para a Solar e o pagamento real de 03/12 (R$ 760). Fotos em `nota_oticas/`.
 - A confirmar com o Carlos: quanto a Solar devia em 30/11. O pagamento de 03/12 pode ser de compras de novembro.
 
+- 05/12/2026: vendas da Solar de 01/12 (envio 1, R$ 850) e 03/12 (envio 2, R$ 580) lançadas pelas fotos, com o pagamento de
+  R$ 580 em 03/12. Conta: comprou 1.430, pagou 1.340, falta 90. 6 graus negativos a acertar na contagem de 21/12.

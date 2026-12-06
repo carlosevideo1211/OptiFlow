@@ -105,12 +105,15 @@ export function OticasTela({ prods, aoMudar }: { prods: { product_id: string; no
       .det{font-size:12.5px;color:#444;margin:2px 0 2px 8px}.total{border:1.5px solid #1b2337;background:#f4f4f5;padding:12px;margin-top:18px}
       .total b{font-size:15px}.total .v{font-size:24px;font-weight:800;color:#047857;margin-top:4px}
       .conta{display:flex;gap:12px;margin-top:12px}.conta>div{flex:1;border:1px solid #ddd;padding:10px}.conta .v{font-size:17px;font-weight:800}
-      .rodape{color:#777;font-size:11.5px;margin-top:22px}`;
+      .rodape{color:#777;font-size:11.5px;margin-top:22px}
+      tr.ped td{background:#e8ebf2;font-weight:800;color:#1b2337;padding:8px 6px;border-bottom:1px solid #c9d1e3}
+      tr.ped:not(:first-child) td{border-top:14px solid #fff}tr.sub td{font-weight:700;border-bottom:2px solid #bbb}`;
     const body = `<div class="topo"><h1>NOTA / PEDIDO</h1><div>Laboratório Evangelista → ${esc(nt.otica.nome)} · ${per}</div></div><div class="corpo">
       <table><thead><tr><th>ITEM</th><th class="n">VALOR</th></tr></thead><tbody>
-      ${nt.itens.map(i => `<tr><td>${qtd(i.pares)}x&nbsp; ${esc(i.lente)} - ${R$(i.precoPar)}</td><td class="n">${R$(i.total)}</td></tr>`).join('')
+      ${nt.compras.map(c => `<tr class="ped"><td colspan="2">Pedido nº ${c.numero} · ${dataBR(c.data)}</td></tr>`
+        + c.itens.map(i => `<tr><td>${qtd(i.pares)}x&nbsp; ${esc(i.lente)} - ${R$(i.precoPar)}</td><td class="n">${R$(i.total)}</td></tr>`).join('')
+        + `<tr class="sub"><td>Total do pedido de ${dataBR(c.data)} (${qtd(c.pares)} ${c.pares === 1 ? 'par' : 'pares'})</td><td class="n">${R$(c.valor)}</td></tr>`).join('')
         || '<tr><td colspan="2">Nenhuma compra no período.</td></tr>'}</tbody></table>
-      ${nt.compras.length ? `<h3>COMPRAS:</h3>${nt.compras.map(c => `<div class="det">${dataBR(c.data)} · nº ${c.numero} · ${R$(c.valor)}${c.obs ? ' · ' + esc(c.obs) : ''}</div>`).join('')}` : ''}
       <div class="total"><b>TOTAL GERAL (${qtd(nt.pares)} ${nt.pares === 1 ? 'par' : 'pares'})</b><div class="v">${R$(nt.total)}</div></div>
       ${nt.pagamentos.length ? `<h3>PAGAMENTOS NO PERÍODO:</h3>${nt.pagamentos.map(p => `<div class="det">${dataBR(p.data)} · ${R$(p.valor)}</div>`).join('')}` : ''}
       <div class="conta"><div>Já pagou<div class="v">${R$(nt.conta.pagou)}</div></div>
@@ -120,7 +123,9 @@ export function OticasTela({ prods, aoMudar }: { prods: { product_id: string; no
     const arq = `nota_${nt.otica.chave}_${nt.de || hoje}${nt.ate && nt.ate !== nt.de ? '_a_' + nt.ate : ''}`;
     abrirDocumentoImprimivel({ title: `Nota ${nt.otica.nome} ${per}`, filename: arq + '.pdf', css, body,
       excel: { filename: arq + '.xlsx', planilhas: [{ nome: 'Nota', larguras: [34, 10, 14, 14], linhas: [['Lente', 'Pares', 'Preço do par', 'Valor'],
-        ...nt.itens.map(i => [i.lente, i.pares, i.precoPar, i.total]), ['TOTAL', nt.pares, '', nt.total], [], ['Já pagou', '', '', nt.conta.pagou],
+        ...nt.compras.flatMap(c => [[`Pedido nº ${c.numero} · ${dataBR(c.data)}`, '', '', ''],
+          ...c.itens.map(i => [i.lente, i.pares, i.precoPar, i.total]), [`Total do pedido de ${dataBR(c.data)}`, c.pares, '', c.valor], []]),
+        ['TOTAL GERAL', nt.pares, '', nt.total], [], ['Já pagou', '', '', nt.conta.pagou],
         ['Falta pagar', '', '', Math.max(0, nt.conta.falta)]] }] } });
   };
 
@@ -195,8 +200,12 @@ export function OticasTela({ prods, aoMudar }: { prods: { product_id: string; no
                 <input className="form-input" type="date" value={nota!.de} style={{ width: 160 }} onChange={e => setNota({ ...nota!, de: e.target.value })} />
                 <input className="form-input" type="date" value={nota!.ate} style={{ width: 160 }} onChange={e => setNota({ ...nota!, ate: e.target.value })} /></div>}
               <div style={{ fontSize: 13, marginTop: 10 }}>
-                {notaAtual.itens.length ? notaAtual.itens.map(i => <div key={i.lente + i.precoPar} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', borderTop: '1px solid var(--border)' }}>
-                  <span>{qtd(i.pares)}x {i.lente} - {R$(i.precoPar)}</span><b>{R$(i.total)}</b></div>)
+                {notaAtual.compras.length ? notaAtual.compras.map(c => <div key={c.numero} style={{ marginBottom: 6 }}>
+                  <div style={{ fontWeight: 700, padding: '4px 0' }}>Pedido nº {c.numero} · {dataBR(c.data)}</div>
+                  {c.itens.map(i => <div key={i.lente + i.precoPar} style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 0 3px 10px', borderTop: '1px solid var(--border)' }}>
+                    <span>{qtd(i.pares)}x {i.lente} - {R$(i.precoPar)}</span><span>{R$(i.total)}</span></div>)}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 0 3px 10px', borderTop: '1px solid var(--border)', fontWeight: 700 }}>
+                    <span>Total do pedido ({qtd(c.pares)} pares)</span><span>{R$(c.valor)}</span></div></div>)
                   : <div style={{ color: 'var(--text-muted)' }}>Nenhuma compra no período.</div>}
                 <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderTop: '2px solid var(--border)', fontWeight: 800 }}>
                   <span>Total ({qtd(notaAtual.pares)} pares)</span><span>{R$(notaAtual.total)}</span></div>

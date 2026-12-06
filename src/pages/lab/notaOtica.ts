@@ -48,20 +48,28 @@ export function montarNota(e: { otica: Otica; envios: Envio[]; movs: MovEnvio[];
     .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.numero - b.numero);
   const ids = new Set(envios.map(x => x.id));
   // por lente e preço (a mesma lente com preço diferente fica em linhas separadas)
-  const g = new Map<string, { lente: string; precoPar: number; pecas: number }>();
-  for (const m of e.movs.filter(m => ids.has(m.envio_id))) {
-    const lente = e.nomes.get(m.product_id) || 'Lente';
-    const k = lente + '|' + n(m.valor_par);
-    const it = g.get(k) || { lente, precoPar: n(m.valor_par), pecas: 0 };
-    it.pecas += -n(m.delta); g.set(k, it);
-  }
-  const itens = [...g.values()].filter(i => i.pecas > 0)
-    .map(i => ({ ...i, pares: i.pecas / 2, total: r2(i.pecas * i.precoPar / 2) }))
-    .sort((a, b) => b.total - a.total || a.lente.localeCompare(b.lente));
+  const agrupar = (movs: MovEnvio[]) => {
+    const g = new Map<string, { lente: string; precoPar: number; pecas: number }>();
+    for (const m of movs) {
+      const lente = e.nomes.get(m.product_id) || 'Lente';
+      const k = lente + '|' + n(m.valor_par);
+      const it = g.get(k) || { lente, precoPar: n(m.valor_par), pecas: 0 };
+      it.pecas += -n(m.delta); g.set(k, it);
+    }
+    return [...g.values()].filter(i => i.pecas > 0)
+      .map(i => ({ ...i, pares: i.pecas / 2, total: r2(i.pecas * i.precoPar / 2) }))
+      .sort((a, b) => b.total - a.total || a.lente.localeCompare(b.lente));
+  };
+  const itens = agrupar(e.movs.filter(m => ids.has(m.envio_id)));
   const total = r2(itens.reduce((a, i) => a + i.total, 0));
   const pecas = itens.reduce((a, i) => a + i.pecas, 0);
-  const valorEnvio = (id: string) => r2(e.movs.filter(m => m.envio_id === id).reduce((a, m) => a + -n(m.delta) * n(m.valor_par) / 2, 0));
-  const compras = envios.map(x => ({ numero: x.numero, data: diaManaus(x.created_at), valor: valorEnvio(x.id), obs: x.obs || '' }));
+  // cada pedido (compra) com as lentes dele e o subtotal: a nota sai por data de pedido e o total no fim
+  const compras = envios.map(x => {
+    const its = agrupar(e.movs.filter(m => m.envio_id === x.id));
+    const pc = its.reduce((a, i) => a + i.pecas, 0);
+    return { numero: x.numero, data: diaManaus(x.created_at), valor: r2(its.reduce((a, i) => a + i.total, 0)), obs: x.obs || '',
+      itens: its, pares: pc / 2 };
+  });
   const de = e.envioId ? (compras[0]?.data || '') : (e.de || ''), ate = e.envioId ? (compras[0]?.data || '') : (e.ate || '');
   const pagamentos = e.pagamentos.filter(p => pagamentoDe(p, e.otica.chave) && p.data >= e.otica.inicio && (e.envioId ? false : doPeriodo(p.data)))
     .sort((a, b) => a.data.localeCompare(b.data)).map(p => ({ data: p.data, valor: r2(n(p.valor)) }));
