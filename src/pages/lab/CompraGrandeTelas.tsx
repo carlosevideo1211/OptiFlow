@@ -20,6 +20,42 @@ const CSS_DOC = `body{font-family:Arial,sans-serif;color:#000;font-size:13px} h2
   th{background:#eee} td.n,th.n{text-align:right} .muted{color:#555}`;
 const thS = { textAlign: 'left' as const, padding: 6, color: 'var(--text-muted)', fontSize: 12 };
 const tdN = { textAlign: 'right' as const, padding: '6px 4px' };
+// grade da lista de compra (06/12/2026, pedido do Carlos: a lista no mesmo modelo da grade do estoque)
+const CILS = [0, -0.25, -0.5, -0.75, -1, -1.25, -1.5, -1.75, -2];
+const ADDS = [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3];
+const faixa = (de: number, ate: number) => { const r: number[] = []; const p = de <= ate ? 0.25 : -0.25; for (let v = de; p > 0 ? v <= ate + 1e-9 : v >= ate - 1e-9; v += p) r.push(Math.round(v * 100) / 100); return r; };
+const unir = (a: number[], b: number[]) => [...new Set([...a, ...b].map(v => Math.round(v * 100) / 100))];
+const thG = { border: '1px solid var(--border)', padding: '4px 6px', fontSize: 11.5, background: 'var(--bg-input)', whiteSpace: 'nowrap' } as const;
+
+type LinhaCompra = Grau & { comprar: number };
+/** A lista de compra de uma lente na grade: em cada casa, quanto comprar (vazia = não precisa). */
+function GradeCompra({ tipo, itens }: { tipo: string; itens: LinhaCompra[] }) {
+  const k = (e: number, c: number, a: number, o: string) => `${e.toFixed(2)}|${c.toFixed(2)}|${a.toFixed(2)}|${o}`;
+  const m = new Map(itens.map(i => [k(+i.esf, +i.cil, +i.adicao, i.olho || ''), i]));
+  const cel = (e: number, c: number, a: number, o: string) => { const i = m.get(k(e, c, a, o));
+    return <td key={o + a + c} title={i ? `${descGrau(tipo, i)}
+Comprar ${i.comprar} · tem ${i.geral} · saiu ${i.p90}` : ''}
+      style={{ border: '1px solid var(--border)', textAlign: 'center', padding: '4px 2px', minWidth: 34, fontWeight: 800 }}>{i ? i.comprar : ''}</td>; };
+  if (tipo === 'mf') {
+    // venda sem o grau completo (sem olho ou sem adição) não cabe numa casa: vai numa linha embaixo
+    const semGrau = itens.filter(i => !['R', 'L'].includes(i.olho || '') || !+i.adicao);
+    const naGrade = itens.filter(i => !semGrau.includes(i));
+    const esfs = unir(faixa(0, 3), naGrade.map(i => +i.esf)).sort((a, b) => a - b);
+    const adds = unir(ADDS, naGrade.map(i => +i.adicao)).sort((a, b) => a - b);
+    return <div style={{ overflowX: 'auto' }}>
+      {semGrau.length > 0 && <div style={{ fontSize: 12.5, marginBottom: 6 }}>Vendas sem o grau anotado: comprar <b>{semGrau.reduce((a, i) => a + i.comprar, 0)}</b> lentes
+        ({semGrau.map(i => descGrau(tipo, i).replace(/ · $/, '')).join('; ')})</div>}
+      {naGrade.length > 0 && <table style={{ borderCollapse: 'collapse', fontSize: 12.5 }}>
+      <thead><tr><th style={thG} rowSpan={2}>ESF</th>{adds.map(a => <th key={a} style={thG} colSpan={2}>Adição {g2(a, false)}</th>)}</tr>
+        <tr>{adds.map(a => ['R', 'L'].map(o => <th key={a + o} style={thG}>{o}</th>))}</tr></thead>
+      <tbody>{esfs.map(e => <tr key={e}><th style={thG}>{g2(e)}</th>{adds.map(a => ['R', 'L'].map(o => cel(e, 0, a, o)))}</tr>)}</tbody></table>}</div>;
+  }
+  const esfs = [...new Set(itens.map(i => +i.esf))].sort((a, b) => (a < 0 ? 1 : 0) - (b < 0 ? 1 : 0) || Math.abs(a) - Math.abs(b));
+  const cils = unir(CILS, itens.map(i => +i.cil)).sort((a, b) => b - a);
+  return <div style={{ overflowX: 'auto' }}><table style={{ borderCollapse: 'collapse', fontSize: 12.5 }}>
+    <thead><tr><th style={thG}>ESF \ CIL</th>{cils.map(c => <th key={c} style={thG}>{g2(c)}</th>)}</tr></thead>
+    <tbody>{esfs.map(e => <tr key={e}><th style={thG}>{g2(e)}</th>{cils.map(c => cel(e, c, 0, ''))}</tr>)}</tbody></table></div>;
+}
 
 type Base = { graus: Grau[]; ajustes: Ajustes; desde: string | null; diasHist: number; minimo: { vs: number; mf: number } | null;
   fornecedor: string };
@@ -63,6 +99,7 @@ export function ListaCompraGrande({ prods }: { prods: Prod[] }) {
   const { base } = useBaseLab(prods);
   const [meses, setMeses] = useState<number | null>(null);
   const [verParadas, setVerParadas] = useState(false);
+  const [lente, setLente] = useState<string | null>(null);
   const nome = (id: string) => prods.find(p => p.product_id === id)?.nome || '?';
   const tipo = (id: string) => prods.find(p => p.product_id === id)?.tipo || 'vs';
   const c = useMemo(() => base && listaCompra(base.graus, prods, base.ajustes, base.diasHist, meses ?? base.ajustes.cobrir_meses), [base, meses, prods]);
@@ -88,38 +125,30 @@ export function ListaCompraGrande({ prods }: { prods: Prod[] }) {
 
   return (
     <div>
-      {ped && <div className="card" style={{ padding: 12, marginBottom: 10, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 22 }}>📅</span><div><b>Pedido da compra grande: {dataBR(ped)}</b>
-          <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{faltam! > 0 ? `Faltam ${faltam} dias.` : faltam === 0 ? 'É hoje.' : 'Essa data já passou: marque a próxima nos Ajustes.'}</div></div></div>}
-      {c.previa && <div className="card" style={{ padding: 12, marginBottom: 10, borderColor: '#FDE68A', background: '#FFFBEB', color: '#3b2f0b' }}>
-        ⚠️ <b>Prévia:</b> só {base.diasHist} dias de histórico de vendas por grau. A lista fica completa com 90 dias{completa ? ` (${dataBR(completa)})` : ''}. Até lá, use como referência.</div>}
-      <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
-        <label>Comprar para <select className="form-input" style={{ width: 120, display: 'inline-block' }} value={m} onChange={e => setMeses(+e.target.value)}>
+      <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 10 }}>
+        {ped ? <>📅 Pedido em <b>{dataBR(ped)}</b> ({faltam! > 0 ? `faltam ${faltam} dias` : faltam === 0 ? 'é hoje' : 'já passou: marque a próxima nos Ajustes'})</> : null}
+        {c.previa ? ` · prévia: só ${base.diasHist} dias de vendas${completa ? ` (completa em ${dataBR(completa)})` : ''}` : ''}</div>
+      <div className="card" style={{ padding: 14, marginBottom: 12, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div><div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>Comprar</div>
+          <div style={{ fontSize: 20, fontWeight: 800 }}>{c.pecas} lentes <span style={{ fontSize: 13, fontWeight: 400 }}>({pares(c.pecas)} pares){c.custo ? ` · cerca de ${R$(c.custo)}` : ''}</span></div></div>
+        <div style={{ flex: 1 }} />
+        <label style={{ fontSize: 13 }}>para <select className="form-input" style={{ width: 110, display: 'inline-block' }} value={m} onChange={e => setMeses(+e.target.value)}>
           <option value={1}>1 mês</option><option value={2}>2 meses</option><option value={3}>3 meses</option></select></label>
-        <div style={{ flex: 1 }} /><button className="btn btn-secondary" onClick={imprimir} disabled={!c.itens.length}>🖨️ Imprimir / Excel</button>
+        <button className="btn btn-secondary" onClick={imprimir} disabled={!c.itens.length} title="Lista para o fornecedor (lente e grau)">🖨️ Imprimir / Excel</button>
       </div>
-      <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 10 }}>{explica}</div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 10, marginBottom: 12 }}>
-        <div className="card" style={{ padding: 12 }}><b>Total</b>
-          <div style={{ fontSize: 20, fontWeight: 800, color: c.pecas ? '#ef4444' : 'var(--text-muted)' }}>{c.pecas} <span style={{ fontSize: 12, fontWeight: 400 }}>lentes ({pares(c.pecas)} pares)</span></div>
-          <div style={{ fontSize: 13 }}>{c.custo ? R$(c.custo) : '—'}</div></div>
-        {c.porProduto.filter(p => p.vendeu).map(p => <div key={p.product_id} className="card" style={{ padding: 12 }}><b>{p.nome}</b>
-          <div style={{ fontSize: 20, fontWeight: 800, color: p.pecas ? '#ef4444' : 'var(--text-muted)' }}>{p.pecas} <span style={{ fontSize: 12, fontWeight: 400 }}>lentes</span></div>
-          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{p.pecas ? (p.temPreco ? R$(p.custo) : 'sem preço nos Ajustes') : 'não precisa comprar'}</div></div>)}
-      </div>
-      {c.porProduto.some(p => !p.vendeu) && <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 10 }}>
-        Fora da compra (nunca saiu): {c.porProduto.filter(p => !p.vendeu).map(p => p.nome).join(', ')}.</div>}
-      <div className="card" style={{ padding: 10, marginBottom: 12, overflowX: 'auto' }}>
-        <b>🛒 Comprar ({c.itens.length} graus)</b>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, marginTop: 6 }}>
-          <thead><tr><th style={thS}>Lente e grau</th><th style={{ ...thS, textAlign: 'right' }}>Comprar</th><th style={{ ...thS, textAlign: 'right' }}>Tem</th><th style={{ ...thS, textAlign: 'right' }} title={`Saiu nos últimos ${c.janela} dias`}>Saiu</th></tr></thead>
-          <tbody>{ordenar(c.itens).map((l, i) => <tr key={i} style={{ borderTop: '1px solid var(--border)' }}><td style={{ padding: '5px 4px' }}>
-            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{nome(l.product_id)}</div>
-            <div style={{ fontFamily: 'monospace', whiteSpace: 'nowrap', fontSize: 12 }}>{descGrau(tipo(l.product_id), l)}</div></td><td style={{ ...tdN, fontWeight: 800, color: '#ef4444' }}>{l.comprar}</td>
-            <td style={tdN}>{l.geral}</td><td style={tdN}>{l.p90}</td></tr>)}</tbody>
-        </table>
-        {!c.itens.length && <div style={{ padding: 12, color: 'var(--text-muted)' }}>Nada para comprar: o estoque cobre o que está saindo.</div>}
-      </div>
+      {!comprando.length ? <div className="card" style={{ padding: 14, marginBottom: 12, color: 'var(--text-muted)' }}>Nada para comprar: o estoque cobre o que está saindo.</div> : (() => {
+        const sel = comprando.find(p => p.product_id === lente) || comprando[0];
+        return <>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+            {comprando.map(p => <button key={p.product_id} className={p.product_id === sel.product_id ? 'btn btn-primary' : 'btn btn-secondary'} onClick={() => setLente(p.product_id)}>
+              {p.nome} <span style={{ opacity: .75, fontWeight: 400 }}>· {p.pecas}</span></button>)}
+          </div>
+          <div className="card" style={{ padding: 14, marginBottom: 12 }}>
+            <div style={{ fontSize: 13, marginBottom: 8 }}><b>{sel.nome}</b>: comprar {sel.pecas} lentes{sel.temPreco && sel.custo ? ` · ${R$(sel.custo)}` : ''}
+              <span style={{ color: 'var(--text-muted)' }}> · em cada casa, quanto comprar</span></div>
+            <GradeCompra tipo={sel.tipo} itens={c.itens.filter(i => i.product_id === sel.product_id) as LinhaCompra[]} />
+          </div>
+        </>; })()}
       <div className="card" style={{ padding: 14 }}>
         <b>🧊 Paradas: têm estoque e não saíram nos últimos 90 dias ({paradas.length} graus, {paradas.reduce((t, x) => t + x.geral, 0)} lentes)</b>{' '}
         <button className="btn btn-secondary" style={{ padding: '2px 8px', marginLeft: 8 }} onClick={() => setVerParadas(!verParadas)}>{verParadas ? 'esconder' : 'ver'}</button>
