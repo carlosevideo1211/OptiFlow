@@ -47,7 +47,11 @@ const CSS_DOC = `body{font-family:Arial,sans-serif;color:#000;font-size:13px} h2
 
 export default function LaboratorioLentes() {
   const { tenantId } = useAuth();
-  const [aba, setAba] = useState<'estoque' | 'viagem' | 'relatorio' | 'compra' | 'conta' | 'envios' | 'oticas'>('estoque');
+  // 4 abas (06/12/2026, pedido do Carlos: "as telas não podem ficar poluídas"). Antes eram 7 abas soltas.
+  const [aba, setAba] = useState<'vendas' | 'estoque' | 'dinheiro' | 'compra'>('vendas');
+  const [sub, setSub] = useState<{ vendas: 'oticas' | 'envios'; dinheiro: 'conta' | 'relatorio'; compra: 'lista' | 'viagem' }>(
+    { vendas: 'oticas', dinheiro: 'conta', compra: 'lista' });
+  const [mexer, setMexer] = useState(false);
   const [prods, setProds] = useState<LabProd[]>([]);
   const [prodId, setProdId] = useState('');
   const [cels, setCels] = useState<Record<string, Cel>>({});
@@ -226,7 +230,7 @@ export default function LaboratorioLentes() {
   const confirmarEnvio = async () => {
     if (!cesta.length) return;
     const lj = LOJAS.find(l => l.id === loja)!;
-    const extra = loja === 'castanho' ? '\nAs lentes já entram no estoque da loja Castanho.' : `\nA ${lj.curto} compra pelo preço da tabela: entra na conta dela (aba 🏪 Óticas).`;
+    const extra = loja === 'castanho' ? '\nAs lentes já entram no estoque da loja Castanho.' : `\nA ${lj.curto} compra pelo preço da tabela: entra na conta dela (Vendas → Óticas e notas).`;
     const dia = dataEnvio && dataEnvio !== toLocalDateStr() ? `\nDia da venda: ${dataEnvio.split('-').reverse().join('/')}` : '';
     if (!window.confirm(`Enviar para ${lj.nome}:\n${totCesta.pecas} lentes (${pares(totCesta.pecas)} pares) = ${R$(totCesta.valor)}${extra}${dia}\n\nConfirmar?`)) return;
     if (await registrarEnvio(loja, cesta, obs.trim(), dataEnvio)) { setCesta([]); setObs(''); setDataEnvio(toLocalDateStr()); }
@@ -266,13 +270,13 @@ export default function LaboratorioLentes() {
   const th = { border: '1px solid var(--border)', padding: '4px 6px', fontSize: 11.5, background: 'var(--bg-input)', whiteSpace: 'nowrap' } as const;
   const celula = (e: number, c: number, a: number, o: string) => {
     const v = cels[chave(e, c, a, o)], q = v?.quantidade ?? null, nc = prod ? naCesta(prod.product_id, e, c, a, o) : 0;
-    const cor = q === null ? 'transparent' : q <= 0 ? 'rgba(239,68,68,.25)' : q === 1 ? 'rgba(245,158,11,.22)' : 'transparent';
+    const cor = q !== null && q <= 0 ? 'rgba(239,68,68,.25)' : 'transparent';   // cor só para problema (acabou)
     return <td key={o + a + c} onClick={() => clicar(e, c, a, o)}
       onContextMenu={ev => { if (nc && prod) { ev.preventDefault(); porNaCesta({ product_id: prod.product_id, esf: e, cil: c, adicao: a, olho: o }, -1); } }}
       title={`${descGrau(prod?.tipo || 'vs', e, c, a, o)}\nNo laboratório: ${q ?? 0}${nc ? `\nNo envio: ${nc} (botão direito tira 1)` : ''}`}
       style={{ border: '1px solid var(--border)', textAlign: 'center', cursor: 'pointer', padding: '4px 2px', minWidth: 34, background: cor, fontWeight: 700,
         outline: nc ? '2px solid #6366f1' : undefined, outlineOffset: -2 }}>
-      {q === null ? <span style={{ opacity: .25 }}>·</span> : q}{nc ? <sup style={{ color: '#6366f1' }}>−{nc}</sup> : null}</td>;
+      {q === null ? '' : q}{nc ? <sup style={{ color: '#6366f1' }}>−{nc}</sup> : null}</td>;
   };
   const tabelaVS = (titulo: string, esfs: number[]) => (
     <div style={{ overflowX: 'auto', marginBottom: 16 }}>
@@ -295,37 +299,39 @@ export default function LaboratorioLentes() {
     </div>);
   const btnAba = (k: typeof aba, t: string) => <button onClick={() => setAba(k)} style={{ padding: '9px 16px', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: 13, background: aba === k ? '#0e7490' : 'transparent', color: aba === k ? 'white' : 'var(--text-muted)', borderRadius: '6px 6px 0 0' }}>{t}</button>;
 
+  const btnSub = <K extends keyof typeof sub>(k: K, ops: [typeof sub[K], string][]) => (
+    <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>{ops.map(([v, t]) => <button key={String(v)} onClick={() => setSub(s => ({ ...s, [k]: v }))}
+      style={{ padding: '5px 12px', borderRadius: 14, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', border: '1px solid var(--border)',
+        background: sub[k] === v ? 'var(--bg-input)' : 'transparent', color: sub[k] === v ? 'var(--text)' : 'var(--text-muted)' }}>{t}</button>)}</div>);
+  const foto = (
+        <div className="card" style={{ padding: 18, marginBottom: 12, display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap', borderLeft: '4px solid #0e7490' }}>
+          <label className="btn btn-primary" style={{ cursor: lendo ? 'wait' : 'pointer', margin: 0, fontSize: 15, padding: '10px 18px' }}>
+            📷 Lançar venda pela foto
+            <input type="file" accept="image/*" multiple hidden disabled={!!lendo} onChange={e => { lerFotos(e.target.files); e.target.value = ''; }} />
+          </label>
+          <span style={{ fontSize: 13, color: 'var(--text-muted)', flex: 1 }}>{lendo || 'Foto dos envelopes que saíram. Você confere, escolhe para quem e confirma.'}</span>
+          <button className="btn btn-secondary" onClick={reporCastanho} title="Coloca no envio as lentes que a Castanho vendeu nas OS desde o último envio">🔁 Repor a Castanho</button>
+        </div>
+  );
+
   if (!carregando && !prods.length) return <div className="card" style={{ padding: 30, textAlign: 'center', color: 'var(--text-muted)' }}>O estoque do laboratório ainda não foi carregado.</div>;
 
   return (
     <div>
       <div style={{ display: 'flex', gap: 0, marginBottom: 14, borderBottom: '2px solid var(--border)', flexWrap: 'wrap' }}>
-        {btnAba('estoque', '📦 Estoque e envio')}{btnAba('viagem', '🧳 Viagem')}{btnAba('relatorio', '📊 Relatório do mês')}{btnAba('compra', '🛒 Lista de compra')}{btnAba('conta', '💰 Conta do laboratório')}{btnAba('envios', '🧾 Envios feitos')}{btnAba('oticas', '🏪 Óticas')}
+        {btnAba('vendas', '🛒 Vendas')}{btnAba('estoque', '📦 Estoque')}{btnAba('dinheiro', '💰 Dinheiro')}{btnAba('compra', '🧳 Compra')}
         <div style={{ flex: 1 }} />
         <button onClick={() => setVerAjustes(v => !v)} title="Preços de compra, data do pedido, fornecedor local e mínimo da prateleira"
           style={{ padding: '9px 12px', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: 13, background: verAjustes ? '#0e7490' : 'transparent', color: verAjustes ? 'white' : 'var(--text-muted)', borderRadius: '6px 6px 0 0' }}>⚙️ Ajustes</button>
       </div>
       {verAjustes && <AjustesLab key={versaoAj} prods={prods} aoFechar={() => { setVerAjustes(false); setVersaoAj(v => v + 1); }} />}
-      {aba === 'estoque' && <>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
-          {prods.map(p => <button key={p.product_id} className={p.product_id === prodId ? 'btn btn-primary' : 'btn btn-secondary'} onClick={() => setProdId(p.product_id)}>
-            {p.nome} <span style={{ opacity: .7, fontWeight: 400 }}>· {R$(p.preco_par)} o par</span></button>)}
-        </div>
-        <div className="card" style={{ padding: 14, marginBottom: 12, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', borderLeft: '4px solid #0e7490' }}>
-          <label className="btn btn-primary" style={{ cursor: lendo ? 'wait' : 'pointer', margin: 0 }}>
-            📷 Ler foto dos envelopes
-            <input type="file" accept="image/*" multiple hidden disabled={!!lendo} onChange={e => { lerFotos(e.target.files); e.target.value = ''; }} />
-          </label>
-          <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-            {lendo || 'Tire a foto dos envelopes que vão sair (pode ser mais de uma). O sistema lê o grau, monta o envio, você escolhe a loja e confirma.'}
-          </span>
-        </div>
+      {aba === 'vendas' && foto}
         {naoAchei.length > 0 && <div className="card" style={{ padding: 12, marginBottom: 12, borderLeft: '4px solid #f59e0b', fontSize: 13 }}>
           <b>⚠️ Ficaram fora do envio ({naoAchei.length}):</b> confira e, se for o caso, clique na casa certa da tabela.
           <button className="btn btn-secondary" style={{ float: 'right', padding: '0 8px' }} onClick={() => setNaoAchei([])}>ok</button>
           {naoAchei.map((t, i) => <div key={i}>• {t}</div>)}
         </div>}
-        {cesta.length > 0 && <div className="card" style={{ padding: 14, marginBottom: 12, borderTop: '3px solid #6366f1' }}>
+        {cesta.length > 0 && (aba === 'vendas' || aba === 'estoque') && <div className="card" style={{ padding: 14, marginBottom: 12, borderTop: '3px solid #6366f1' }}>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }}>
             <b>Envio para</b>
             {seg<string>(loja, setLoja, LOJAS.map(l => [l.id, l.curto] as [string, string]))}
@@ -353,32 +359,36 @@ export default function LaboratorioLentes() {
                 <span style={{ minWidth: 80, textAlign: 'right' }}>{R$(i.qtd * (p?.preco_par || 0) / 2)}</span></div>; })}
           </div>
         </div>}
+      {aba === 'vendas' && <>
+        {btnSub('vendas', [['oticas', '🏪 Óticas e notas'], ['envios', '🧾 Envios feitos']])}
+        {sub.vendas === 'oticas' ? <OticasTela prods={prods} aoMudar={carregarOticas} /> : <Envios prods={prods} imprimirGuia={imprimirGuia} aoDesfazer={carregar} />}
+      </>}
+      {aba === 'estoque' && <>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
+          {prods.map(p => <button key={p.product_id} className={p.product_id === prodId ? 'btn btn-primary' : 'btn btn-secondary'} onClick={() => setProdId(p.product_id)}>{p.nome}</button>)}
+        </div>
         {prod && <div className="card" style={{ padding: 14 }}>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
-            <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>Ao clicar numa casa:</span>
-            {seg<Modo>(modo, setModo, [['enviar', '📦 Enviar para loja'], ['entrada', '➕ Entrada (compra)'], ['saida', '➖ Saída (quebra)'], ['contagem', '🔢 Corrigir contagem']])}
+            <span><b>{total}</b> lentes ({pares(total)} pares){zerados > 0 && <span style={{ color: '#ef4444' }}> · <b>{zerados}</b> graus zerados</span>}</span>
             <div style={{ flex: 1 }} />
-            <button className="btn btn-secondary" onClick={reporCastanho} title="Coloca no envio as lentes que a Castanho vendeu nas OS desde o último envio">🔁 Repor o que a Castanho vendeu</button>
+            {mexer ? seg<Modo>(modo, setModo, [['enviar', '📦 Pôr no envio'], ['entrada', '➕ Entrada'], ['saida', '➖ Quebra'], ['contagem', '🔢 Contagem']])
+              : <button className="btn btn-secondary" onClick={() => setMexer(true)}>✏️ Mexer no estoque</button>}
           </div>
-          <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', fontSize: 13, marginBottom: 10 }}>
-            <span><b>{total}</b> lentes no laboratório ({pares(total)} pares)</span>
-            <span style={{ color: '#ef4444' }}><b>{zerados}</b> graus zerados</span>
-            <span style={{ color: 'var(--text-muted)' }}>{modo === 'enviar' ? 'Cada clique põe 1 lente no envio (botão direito tira).' : prod.tipo === 'mf' ? 'Contada por lado: R = direito, L = esquerdo.' : 'Contada por peça (cada olho usa 1 lente).'}</span>
-          </div>
+          {mexer && <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 8 }}>{modo === 'enviar' ? 'Cada clique põe 1 lente no envio (botão direito tira).' : 'Cada clique muda 1 lente neste grau.'}</div>}
           {carregando ? <div style={{ padding: 20 }}>Carregando…</div> : prod.tipo === 'vs'
             ? <>{tabelaVS('Esférico positivo (0,00 a +6,00)', faixa(0, 6))}{tabelaVS('Esférico negativo (−0,25 a −6,00)', faixa(-0.25, -6))}</>
             : tabelaMF()}
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
-            <span style={{ background: 'rgba(239,68,68,.25)', padding: '0 6px' }}>vermelho</span> = acabou · <span style={{ background: 'rgba(245,158,11,.22)', padding: '0 6px' }}>laranja</span> = só 1 · <span style={{ outline: '2px solid #6366f1', padding: '0 6px' }}>−2</span> = já está no envio
-          </div>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}><span style={{ background: 'rgba(239,68,68,.25)', padding: '0 6px' }}>vermelho</span> = acabou</div>
         </div>}
       </>}
-      {aba === 'viagem' && <ListaViagem prods={prods} enviando={enviando} registrarEnvio={registrarEnvio} />}
-      {aba === 'relatorio' && <><Relatorio prods={prods} /><QuantoSaiu key={versaoAj} prods={prods} /></>}
-      {aba === 'compra' && <ListaCompraGrande key={versaoAj} prods={prods} />}
-      {aba === 'conta' && <ContaLab key={versaoAj} prods={prods} />}
-      {aba === 'envios' && <Envios prods={prods} imprimirGuia={imprimirGuia} aoDesfazer={carregar} />}
-      {aba === 'oticas' && <OticasTela prods={prods} aoMudar={carregarOticas} />}
+      {aba === 'dinheiro' && <>
+        {btnSub('dinheiro', [['conta', '💰 Conta do laboratório'], ['relatorio', '📊 Relatório do mês']])}
+        {sub.dinheiro === 'conta' ? <ContaLab key={versaoAj} prods={prods} /> : <><Relatorio prods={prods} /><QuantoSaiu key={versaoAj} prods={prods} /></>}
+      </>}
+      {aba === 'compra' && <>
+        {btnSub('compra', [['lista', '🛒 Lista de compra'], ['viagem', '🧳 Viagem']])}
+        {sub.compra === 'lista' ? <ListaCompraGrande key={versaoAj} prods={prods} /> : <ListaViagem prods={prods} enviando={enviando} registrarEnvio={registrarEnvio} />}
+      </>}
     </div>
   );
 }

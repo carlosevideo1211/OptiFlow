@@ -1,6 +1,6 @@
 // 🏪 Óticas que compram do laboratório (Etapa 8, 05/12/2026; ficha aprovada pelo Carlos: "Pode fazer"). Aba do
 // Laboratório, só o dono. Cadastro das óticas, "A ótica pagou" e a NOTA (uma compra, a semana ou o mês) com o que
-// comprou, o que pagou e o que falta. A venda em si é o envio da aba "📦 Estoque e envio" (sai do estoque do laboratório).
+// comprou, o que pagou e o que falta. A venda em si é o envio (aba "🛒 Vendas", foto ou grade) (sai do estoque do laboratório).
 // Conta em ./notaOtica.ts.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import toast from 'react-hot-toast';
@@ -138,11 +138,7 @@ export function OticasTela({ prods, aoMudar }: { prods: { product_id: string; no
 
   return (
     <div>
-      <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 10 }}>
-        As óticas que compram lentes do laboratório. <b>Para vender:</b> aba "📦 Estoque e envio" → marque as lentes (ou leia a foto dos
-        envelopes) → escolha a ótica → confirme. As lentes saem do estoque do laboratório pelo preço da tabela.
-      </div>
-      <button className="btn btn-primary" style={{ marginBottom: 12 }} onClick={() => setForm({ nome: '', whatsapp: '', inicio: hoje, devia: '' })}>➕ Cadastrar ótica</button>
+      <button className="btn btn-secondary" style={{ marginBottom: 12 }} onClick={() => setForm({ nome: '', whatsapp: '', inicio: hoje, devia: '' })}>➕ Cadastrar ótica</button>
 
       {form && <div className="card" style={{ padding: 14, marginBottom: 12, borderTop: '3px solid #0e7490', maxWidth: 560 }}>
         <b>{form.id ? 'Mudar ótica' : 'Nova ótica'}</b>

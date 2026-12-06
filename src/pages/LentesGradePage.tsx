@@ -80,6 +80,7 @@ export default function LentesGradePage() {
   const [inicio, setInicio] = useState<string | null>(null);
   const [modo, setModo] = useState<Modo>('entrada');
   const [visao, setVisao] = useState<Visao>('estoque');
+  const [mexer, setMexer] = useState(false);   // telas limpas (06/12/2026): os modos de clique ficam guardados
   const [vendas6, setVendas6] = useState<Vendida[]>([]);
 
   const prod = prods.find(p => p.product_id === prodId);
@@ -122,6 +123,7 @@ export default function LentesGradePage() {
   }, [vendas6, prod]);
 
   const lancar = async (esf: number, cil: number, adicao: number, olho: string) => {
+    if (!mexer) return;
     const atual = cels[chave(esf, cil, adicao, olho)];
     const q0 = atual?.quantidade ?? 0;
     const desc = `${prod?.nome} — ${descGrau(prod?.tipo || 'vs', esf, cil, adicao, olho === 'R' ? 'direito (R)' : 'esquerdo (L)')}\nTem agora: ${q0}`;
@@ -163,8 +165,8 @@ export default function LentesGradePage() {
     const q = v?.quantidade ?? null;
     const key = o + a + c;
     if (soConferir && !v?.conferir) return <td key={key} style={{ border: '1px solid var(--border)', background: 'var(--bg-card)' }} />;
-    let txt: any = q === null ? <span style={{ opacity: .25 }}>·</span> : q;
-    let cor = q === null ? 'transparent' : q <= 0 ? 'rgba(239,68,68,.25)' : q === 1 ? 'rgba(245,158,11,.22)' : 'transparent';
+    let txt: any = q === null ? '' : q;
+    let cor = q !== null && q <= 0 ? 'rgba(239,68,68,.25)' : 'transparent';   // cor só para problema
     if (visao === 'vendas') {
       const vend = vendidasGrau[k] || 0;
       txt = vend || <span style={{ opacity: .25 }}>0</span>;
@@ -299,9 +301,7 @@ export default function LentesGradePage() {
   if (onde === 'lab') return (
     <div style={{ padding: 20 }}>
       <h1 style={{ fontSize: 22, fontWeight: 800, margin: '0 0 4px' }}>👓 Lentes por grau{local}</h1>
-      <div style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 12 }}>
-        Estoque do <b>Laboratório Evangelista</b>, separado do estoque da loja. Envios para as lojas com o valor de cada par, relatório do mês e lista de compra.
-      </div>
+      <div style={{ marginBottom: 8 }} />
       <LaboratorioLentes />
     </div>);
 
@@ -309,7 +309,6 @@ export default function LentesGradePage() {
     <div style={{ padding: 20 }}>
       <h1 style={{ fontSize: 22, fontWeight: 800, margin: '0 0 4px' }}>👓 Lentes por grau{local}</h1>
       <div style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 12 }}>
-        Estoque de cada grau, as lentes que mais saem e as que estão paradas.{' '}
         {inicio ? <>Baixa automática pelas OS <b style={{ color: '#22c55e' }}>ligada</b> desde {new Date(inicio).toLocaleString('pt-BR')}.</>
           : <><b style={{ color: '#f59e0b' }}>Baixa automática desligada.</b> <button className="btn btn-primary" style={{ marginLeft: 8, padding: '4px 10px' }} onClick={ligarBaixa}>Ligar</button></>}
       </div>
@@ -323,25 +322,22 @@ export default function LentesGradePage() {
         {!prods.length && !carregando && <div style={{ padding: 30, textAlign: 'center', color: 'var(--text-muted)' }}>Nenhuma lente com estoque por grau ainda.</div>}
         {prod && <div className="card" style={{ padding: 14 }}>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
-            <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>Ao clicar numa casa:</span>
-            {seg<Modo>(modo, setModo, [['entrada', '➕ Entrada'], ['saida', '➖ Saída'], ['contagem', '🔢 Corrigir contagem']])}
-            <span style={{ fontSize: 12.5, color: 'var(--text-muted)', marginLeft: 8 }}>Mostrar:</span>
-            {seg<Visao>(visao, setVisao, [['estoque', 'Estoque'], ['vendas', `Vendidas (${MESES_GIRO} meses)`], ['cobertura', 'Meses de estoque']])}
+            <span style={{ fontSize: 13 }}><b>{total}</b> lentes{zerados > 0 && <span style={{ color: '#ef4444' }}> · <b>{zerados}</b> graus zerados</span>}
+              {visao === 'vendas' && <span style={{ color: 'var(--text-muted)' }}> · {vendidas6Prod} vendidas em {MESES_GIRO} meses</span>}</span>
+            {conferir > 0 && <label style={{ color: '#eab308', display: 'flex', gap: 6, alignItems: 'center', fontSize: 13 }}><input type="checkbox" checked={soConferir} onChange={e => setSoConferir(e.target.checked)} /> <b>{conferir}</b> para conferir</label>}
             <div style={{ flex: 1 }} />
-            <button className="btn btn-secondary" onClick={() => imprimir(false)}>🖨️ Imprimir</button>
-            <button className="btn btn-secondary" onClick={() => imprimir(true)}>🖨️ Folha de contagem</button>
-          </div>
-          <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', fontSize: 13, marginBottom: 10 }}>
-            <span><b>{total}</b> lentes em estoque</span><span style={{ color: '#ef4444' }}><b>{zerados}</b> graus zerados</span>
-            <span style={{ color: '#22c55e' }}><b>{vendidas6Prod}</b> vendidas em {MESES_GIRO} meses (média {(vendidas6Prod / MESES_GIRO).toFixed(1).replace('.', ',')}/mês)</span>
-            <label style={{ color: '#eab308', display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={soConferir} onChange={e => setSoConferir(e.target.checked)} /> <b>{conferir}</b> para conferir</label>
-            <span style={{ color: 'var(--text-muted)' }}>{prod.tipo === 'mf' ? 'Contada por lado: R = direito, L = esquerdo.' : 'Contada por peça (cada olho usa 1 lente).'}</span>
+            <select className="form-input" style={{ width: 'auto', padding: '5px 8px', fontSize: 13 }} value={visao} onChange={e => setVisao(e.target.value as Visao)} title="O que mostrar na grade">
+              <option value="estoque">Mostrar: estoque</option><option value="vendas">Mostrar: vendidas ({MESES_GIRO} meses)</option><option value="cobertura">Mostrar: meses de estoque</option></select>
+            {mexer ? seg<Modo>(modo, setModo, [['entrada', '➕ Entrada'], ['saida', '➖ Saída'], ['contagem', '🔢 Contagem']])
+              : <button className="btn btn-secondary" onClick={() => setMexer(true)}>✏️ Mexer no estoque</button>}
+            <select className="form-input" style={{ width: 'auto', padding: '5px 8px', fontSize: 13 }} value="" onChange={e => { if (e.target.value) imprimir(e.target.value === 'folha'); }}>
+              <option value="">🖨️ Imprimir…</option><option value="estoque">O estoque</option><option value="folha">Folha de contagem</option></select>
           </div>
           {carregando ? <div style={{ padding: 20 }}>Carregando…</div> : prod.tipo === 'vs'
             ? <>{tabelaVS('Esférico positivo (0,00 a +6,00)', faixa(0, 6))}{tabelaVS('Esférico negativo (−0,25 a −6,00)', faixa(-0.25, -6))}</>
             : tabelaMF()}
           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
-            {visao === 'estoque' && <><span style={{ background: 'rgba(239,68,68,.25)', padding: '0 6px' }}>vermelho</span> = acabou · <span style={{ background: 'rgba(245,158,11,.22)', padding: '0 6px' }}>laranja</span> = só 1 · <span style={{ outline: '2px solid #eab308', padding: '0 6px' }}>?</span> = número ilegível na folha, conferir na prateleira</>}
+            {visao === 'estoque' && <><span style={{ background: 'rgba(239,68,68,.25)', padding: '0 6px' }}>vermelho</span> = acabou{conferir > 0 && <> · <span style={{ outline: '2px solid #eab308', padding: '0 6px' }}>?</span> = conferir na prateleira</>}</>}
             {visao === 'vendas' && <>Quantas lentes de cada grau saíram nas OS dos últimos {MESES_GIRO} meses. <span style={{ background: 'rgba(34,197,94,.45)', padding: '0 6px' }}>verde forte</span> = sai muito · <span style={{ background: 'rgba(148,163,184,.15)', padding: '0 6px' }}>cinza</span> = tem estoque e não saiu nenhuma.</>}
             {visao === 'cobertura' && <>Para quantos meses o estoque dá, no ritmo de venda dos últimos {MESES_GIRO} meses. <span style={{ background: 'rgba(239,68,68,.3)', padding: '0 6px' }}>vermelho</span> = acaba em menos de 1 mês · ∞ = parado (não vende).</>}
           </div>

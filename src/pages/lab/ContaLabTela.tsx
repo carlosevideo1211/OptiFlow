@@ -66,6 +66,7 @@ export function ContaLab({ prods }: { prods: Prod[] }) {
   const [form, setForm] = useState<{ tipo: string; valor: string; data: string; descricao: string } | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [verVendas, setVerVendas] = useState(false);
+  const [verAnotado, setVerAnotado] = useState(false);
 
   useEffect(() => { if (!tenantId) return; (async () => {
     try {
@@ -120,18 +121,13 @@ export function ContaLab({ prods }: { prods: Prod[] }) {
 
   return (
     <div>
-      <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 10 }}>🔒 Controle interno: o dinheiro continua sendo da empresa.
-        Não conta como entrada, gasto nem lucro. Cada venda manda o preço da tabela das lentes do laboratório + a armação; lente do
-        fornecedor local não manda nada. Desde {dataBR(r.inicio)}.</div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 10, marginBottom: 12 }}>
-        {cartao('As vendas mandaram', r.devido, `${r.vendas.length} vendas`)}
-        {cartao('Já passei', r.passado, 'da conta da loja')}
-        {cartao('Falta passar', r.falta, r.falta > 0 ? 'passe para a conta do laboratório' : 'tudo em dia', r.falta > 0 ? '#d97706' : '#22c55e')}
-        {cartao('Saldo da conta', r.saldo, 'passei + óticas − compras')}
+      <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 10 }}>🔒 Controle interno desde {dataBR(r.inicio)}: não conta como entrada, gasto nem lucro.</div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: 10, marginBottom: 12 }}>
+        {cartao('Falta passar', r.falta, `as vendas mandaram ${R$(r.devido)} · já passei ${R$(r.passado)}`, r.falta > 0 ? '#d97706' : '#22c55e')}
+        {cartao('Saldo do laboratório', r.saldo, 'passei + óticas − compras')}
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
         <button className="btn btn-primary" onClick={() => abrir('passei')}>✅ Passei</button>
-        <button className="btn btn-secondary" onClick={() => abrir('solar')}>🏪 A Solar pagou</button>
         <button className="btn btn-secondary" onClick={() => abrir('compra')}>🛒 Compra paga</button>
         <button className="btn btn-secondary" onClick={() => abrir('ajuste')}>✏️ Acerto</button>
       </div>
@@ -151,20 +147,14 @@ export function ContaLab({ prods }: { prods: Prod[] }) {
           <button className="btn btn-primary" disabled={salvando} onClick={salvar}>{salvando ? 'Salvando…' : 'Anotar'}</button>
           <button className="btn btn-secondary" onClick={() => setForm(null)}>Cancelar</button></div>
       </div>}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(280px,1fr))', gap: 12, marginBottom: 12 }}>
-        <div className="card" style={{ padding: 14 }}><b>🛒 Compra grande{ped ? ` (pedido em ${dataBR(ped)})` : ''}</b>
-          {linha('A lista de compra dá cerca de', custoCompra === null ? '…' : R$(r.compra.custo))}
-          {linha('Tem na conta do laboratório', R$(r.saldo))}
-          <div style={{ fontSize: 13, marginTop: 8 }}>{custoCompra === null ? '' : r.compra.faltaNaConta > 0
-            ? <span>⚠️ Faltam <b>{R$(r.compra.faltaNaConta)}</b> na conta para a compra.{base && base.diasHist < 90 ? ' (A lista ainda é prévia.)' : ''}</span>
-            : <span>🟢 O saldo cobre a compra.</span>}</div></div>
-        <div className="card" style={{ padding: 14 }}><b>🏪 Solar</b>
-          {linha('Recebeu do laboratório (envios)', R$(r.solarRecebeu))}
-          {linha('Já pagou', R$(r.solarPagou))}
-          {linha(<b>Ainda deve</b>, R$(r.solarDeve), r.solarDeve > 0 ? '#d97706' : undefined)}</div>
+      <div className="card" style={{ padding: 14, marginBottom: 12, fontSize: 13.5 }}>
+        {custoCompra === null ? '…' : r.compra.faltaNaConta > 0
+          ? <span>⚠️ Para a compra grande{ped ? ` de ${dataBR(ped)}` : ''} (cerca de {R$(r.compra.custo)}) faltam <b>{R$(r.compra.faltaNaConta)}</b>.{base && base.diasHist < 90 ? ' (A lista ainda é prévia.)' : ''}</span>
+          : <span>🟢 O saldo cobre a compra grande{ped ? ` de ${dataBR(ped)}` : ''} (cerca de {R$(r.compra.custo)}).</span>}
       </div>
-      <div className="card" style={{ padding: 14, marginBottom: 12 }}><b>📒 Anotado ({r.movimentos.length})</b>
-        {r.movimentos.length ? r.movimentos.map(m => <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '6px 0',
+      <div className="card" style={{ padding: 14, marginBottom: 12 }}><b>📒 Anotado ({r.movimentos.length})</b>{' '}
+        <button className="btn btn-secondary" style={{ padding: '2px 8px', marginLeft: 8 }} onClick={() => setVerAnotado(!verAnotado)}>{verAnotado ? 'esconder' : 'ver'}</button>
+        {!verAnotado ? null : r.movimentos.length ? r.movimentos.map(m => <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '6px 0',
           borderTop: '1px solid var(--border)', fontSize: 13.5, alignItems: 'center' }}>
           <span>{dataBR(m.data)} · {m.tipo === 'solar' ? `🏪 ${m.otica && m.otica !== 'solar' ? nomeLoja(m.otica) : 'A Solar'} pagou` : NOME_TIPO[m.tipo] || m.tipo}{m.descricao ? <span style={{ color: 'var(--text-muted)', fontSize: 12.5 }}> · {m.descricao}</span> : null}</span>
           <span style={{ whiteSpace: 'nowrap' }}><b>{R$(m.tipo === 'compra' ? -m.valor : m.valor)}</b>

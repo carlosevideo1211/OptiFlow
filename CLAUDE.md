@@ -886,3 +886,7 @@ MRR (Ativos) corrigido de R$ 550,00 para R$ 770,00.
 - 03/12/2026: topo do atendimento (AtendimentoPage) mostra "Idade: X anos" na DATA DA CONSULTA, pela customers.birth_date
   (passe o mouse = data de nascimento). Sem data: "sem data de nascimento"; nascimento igual/depois da consulta: "confira a
   data de nascimento" (caso Fernando, The Opto). A idade calculada tambem preenche os documentos se o campo Idade estiver vazio.
+
+## Telas limpas (pedido do Carlos, 06/12/2026, vale para todos os projetos)
+- As telas não podem ficar poluídas: uma ação principal por tela, poucas abas (até 4 ou 5), função nova entra num lugar
+  que já existe, cor só para problema, uma linha de texto no máximo. Regra completa em `~/.claude/CLAUDE.md`.
