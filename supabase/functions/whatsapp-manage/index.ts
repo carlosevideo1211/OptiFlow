@@ -244,6 +244,14 @@ serve(async (req) => {
 
     const body = await req.json().catch(() => ({ action: "status" }));
     const { action } = body;
+    // 07/12/2026: o Admin (system_admin) usando "Acessar Loja" age pela loja ABERTA na tela (admin_tenant_id, enviado
+    // por src/lib/supabase.ts), nunca pela loja do proprio perfil (que e a Otica Solar). Sem loja aberta: recusa.
+    // Caso real: atestado da The Opto saiu pelo WhatsApp da Solar em 06/12.
+    if (profile.role === "system_admin") {
+      const lojaAberta = String((body as any)?.admin_tenant_id || "");
+      if (!/^[0-9a-f-]{36}$/i.test(lojaAberta)) return json({ ok: false, error: "Abra a loja pelo Painel Admin (Acessar Loja) antes de usar esta função." }, 403);
+      profile.tenant_id = lojaAberta;
+    }
 
     const tenants = await supabaseFetch(
       `tenants?id=eq.${profile.tenant_id}&select=id,company_name,whatsapp_instance_name,spc_serasa_ativo,whatsapp_canal`

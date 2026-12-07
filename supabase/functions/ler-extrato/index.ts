@@ -29,10 +29,18 @@ serve(async (req) => {
     if (!user?.id) return json({ error: "Entre no sistema de novo." }, 401);
     const [perfil] = await rest(`user_profiles?id=eq.${user.id}&select=tenant_id,role`);
     if (!perfil?.tenant_id || !["master", "system_admin"].includes(perfil.role)) return json({ error: "Só o dono da conta." }, 403);
+    const body = await req.json().catch(() => ({}));
+    // 07/12/2026: o Admin (system_admin) usando "Acessar Loja" age pela loja ABERTA na tela (admin_tenant_id, enviado
+    // por src/lib/supabase.ts), nunca pela loja do proprio perfil (que e a Otica Solar). Sem loja aberta: recusa.
+    // Caso real: atestado da The Opto saiu pelo WhatsApp da Solar em 06/12.
+    if (perfil.role === "system_admin") {
+      const lojaAberta = String((body as any)?.admin_tenant_id || "");
+      if (!/^[0-9a-f-]{36}$/i.test(lojaAberta)) return json({ error: "Abra a loja pelo Painel Admin (Acessar Loja) antes de usar esta função." }, 403);
+      perfil.tenant_id = lojaAberta;
+    }
     const [loja] = await rest(`store_settings?tenant_id=eq.${perfil.tenant_id}&select=centofin_url,centofin_chave`);
     if (!loja?.centofin_chave) return json({ error: "A loja não está ligada ao Centofin (o leitor de extrato fica lá)." }, 400);
 
-    const body = await req.json().catch(() => ({}));
     if (!body?.arquivo) return json({ error: "Sem arquivo." }, 400);
     const r = await fetch(`${(loja.centofin_url || "https://mei.centofin.com.br").replace(/\/$/, "")}/api/integracao/optiflow/ler-extrato`, {
       method: "POST",

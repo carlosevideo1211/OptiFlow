@@ -890,3 +890,14 @@ MRR (Ativos) corrigido de R$ 550,00 para R$ 770,00.
 ## Telas limpas (pedido do Carlos, 06/12/2026, vale para todos os projetos)
 - As telas não podem ficar poluídas: uma ação principal por tela, poucas abas (até 4 ou 5), função nova entra num lugar
   que já existe, cor só para problema, uma linha de texto no máximo. Regra completa em `~/.claude/CLAUDE.md`.
+
+## Sessao 07/12/2026 - Admin "Acessar Loja" agia pela loja do PROPRIO perfil (Otica Solar)
+- Caso: em 06/12 22:48 o Admin (carlosevideo28, role system_admin, user_profiles.tenant_id = Otica Solar) abriu a The Opto
+  pelo "Acessar Loja" e enviou um atestado pelo botao WhatsApp: saiu pelo WhatsApp da SOLAR ("Aqui e da Otica Solar"),
+  para o numero da propria The Opto. As Edge Functions pegavam a loja de user_profiles.tenant_id, nao a loja aberta.
+  Unico envio assim no log (whatsapp_mensagens.enviado_por = 'Admin OptiFlow').
+- Correcao: src/lib/supabase.ts (fetch do cliente) poe admin_tenant_id = localStorage admin_viewing_tenant no corpo JSON
+  de toda chamada /functions/v1/. whatsapp-manage, emitir-nfce, create-boleto, ler-envelopes e ler-extrato: se o perfil
+  e system_admin, usam admin_tenant_id (uuid) e, sem ele, RECUSAM (403 "Abra a loja pelo Painel Admin"). Para os demais
+  usuarios o campo e ignorado. create-asaas-subscription ja bloqueava (exige perfil.tenant_id = tenant_id).
+- Funcao nova que descobre a loja pelo perfil: aplicar a mesma regra (ver o bloco "07/12/2026" em whatsapp-manage).

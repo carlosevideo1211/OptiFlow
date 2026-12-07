@@ -62,13 +62,21 @@ serve(async (req) => {
     // no corpo e gerar boletos usando ela, sem nenhuma checagem de que aquela
     // chave pertencia mesmo a ele. Mesmo padrao de checagem de tenant ja usado
     // em create-asaas-subscription/index.ts.
-    const perfis = await supabaseFetch(`user_profiles?id=eq.${userId}&select=tenant_id`);
+    const perfis = await supabaseFetch(`user_profiles?id=eq.${userId}&select=tenant_id,role`);
     const perfil = Array.isArray(perfis) ? perfis[0] : null;
     if (!perfil?.tenant_id) {
       return new Response(JSON.stringify({ error: 'Perfil nao encontrado' }), {
         status: 403,
         headers: { ...cors, 'Content-Type': 'application/json' },
       });
+    }
+    // 07/12/2026: o Admin (system_admin) usando "Acessar Loja" age pela loja ABERTA na tela (admin_tenant_id, enviado
+    // por src/lib/supabase.ts), nunca pela loja do proprio perfil (que e a Otica Solar). Sem loja aberta: recusa.
+    // Caso real: atestado da The Opto saiu pelo WhatsApp da Solar em 06/12.
+    if (perfil.role === "system_admin") {
+      const lojaAberta = String((body as any)?.admin_tenant_id || "");
+      if (!/^[0-9a-f-]{36}$/i.test(lojaAberta)) return new Response(JSON.stringify({ error: "Abra a loja pelo Painel Admin (Acessar Loja) antes de usar esta função." }), { status: 403, headers: { ...cors, 'Content-Type': 'application/json' } });
+      perfil.tenant_id = lojaAberta;
     }
     const settingsRows = await supabaseFetch(`store_settings?tenant_id=eq.${perfil.tenant_id}&select=asaas_key,asaas_env`);
     const settings = Array.isArray(settingsRows) ? settingsRows[0] : null;
