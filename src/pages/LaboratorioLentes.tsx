@@ -7,7 +7,7 @@
 //  - Viagem (03/12/2026): o que levar de casa para a Castanho (quantidade certa da prateleira + OS que esperam lente da
 //    casa); "Levei" registra o envio.
 //  - Óticas (Etapa 8, 05/12/2026): as óticas que compram do laboratório (lab_oticas), a nota e o "a ótica pagou". Liga depois da contagem de 21/12 (tabelas lentes_viagem / lentes_quantidade_certa).
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { fetchAllRows } from '../lib/fetchAll';
@@ -19,6 +19,7 @@ import { AjustesLab, ListaCompraGrande, QuantoSaiu } from './lab/CompraGrandeTel
 import { ContaLab } from './lab/ContaLabTela';
 import { LOJAS, definirOticas, nomeLoja } from './lab/oticasLista';
 import { OticasTela } from './lab/OticasTela';
+import { FAMILIAS, lerCodigo, type Lido } from './lab/codigoBarras';
 
 interface LabProd { product_id: string; tipo: 'vs' | 'mf'; preco_par: number; nome: string; }
 interface Cel { esf: number; cil: number; adicao: number; olho: string; quantidade: number; }
@@ -218,6 +219,44 @@ export default function LaboratorioLentes() {
     if (total) toast.success(`Li ${total} envelope(s). Confira a lista, escolha a loja e confirme.`, { duration: 6000 });
     else toast.error('Não achei envelope de lente. Tire a foto de perto, com o grau aparecendo.');
   };
+  // ---- Código de barras pela pistola (07/12/2026): cada bipe põe 1 lente no envio ----
+  const [codigo, setCodigo] = useState('');
+  const [familias, setFamilias] = useState<Record<string, string>>({});   // família do código -> lente do laboratório
+  const [codNovo, setCodNovo] = useState<{ lido: Lido; texto: string; pid: string } | null>(null);
+  const campoCodigo = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (!codNovo) campoCodigo.current?.focus(); }, [codNovo]);   // volta o cursor para a pistola
+  useEffect(() => { if (!tenantId) return;
+    supabase.from('lab_codigo_familia').select('familia, product_id').eq('tenant_id', tenantId).then(({ data }) => {
+      const m: Record<string, string> = {}; (data || []).forEach((r: any) => { m[r.familia] = r.product_id; }); setFamilias(m); });
+  }, [tenantId]);
+  const porLido = (l: Lido, pid: string) => {
+    const p = prodDe(pid); if (!p) return;
+    const it = p.tipo === 'mf' ? { product_id: pid, esf: l.esf, cil: 0, adicao: l.adicao, olho: l.olho }
+      : { product_id: pid, esf: l.esf, cil: l.cil, adicao: 0, olho: '' };
+    if (p.tipo === 'mf' && !['R', 'L'].includes(it.olho)) { toast.error('Esse código não diz se é R ou L. Clique na casa certa da tabela.'); return; }
+    porNaCesta(it, 1); setModo('enviar');
+    toast.success(`+1 ${p.nome} — ${descGrau(p.tipo, it.esf, it.cil, it.adicao, it.olho)}`, { id: 'bipe' });
+  };
+  const bipar = (texto: string) => {
+    const t = texto.trim(); if (!t) return;
+    const l = lerCodigo(t);
+    if (!l) { toast.error(`Não entendi o código "${t}". Use a foto ou clique na casa da tabela.`); return; }
+    const pid = familias[l.familia];
+    if (pid && prodDe(pid)) { porLido(l, pid); return; }
+    // família nova: pergunta uma vez qual lente é (já deixa escolhida a mais provável)
+    const f = FAMILIAS[l.familia];
+    const sugerida = f ? acharProduto(f) : undefined;
+    setCodNovo({ lido: l, texto: t, pid: sugerida?.product_id || prods.find(p => p.tipo === l.tipo)?.product_id || '' });
+  };
+  const salvarFamilia = async () => {
+    if (!codNovo?.pid) return;
+    const { error } = await supabase.from('lab_codigo_familia').upsert({ tenant_id: tenantId, familia: codNovo.lido.familia,
+      product_id: codNovo.pid, updated_at: new Date().toISOString() }, { onConflict: 'tenant_id,familia' });
+    if (error) { toast.error('Não salvou: ' + error.message); return; }
+    setFamilias(m => ({ ...m, [codNovo.lido.familia]: codNovo.pid }));
+    porLido(codNovo.lido, codNovo.pid); setCodNovo(null);
+  };
+
   const trocarProduto = (n: number, pid: string) => setCesta(cs => {
     const it = { ...cs[n], product_id: pid }; const resto = cs.filter((_, j) => j !== n);
     const k = chave(it.esf, it.cil, it.adicao, it.olho);
@@ -309,8 +348,19 @@ export default function LaboratorioLentes() {
             📷 Lançar venda pela foto
             <input type="file" accept="image/*" multiple hidden disabled={!!lendo} onChange={e => { lerFotos(e.target.files); e.target.value = ''; }} />
           </label>
-          <span style={{ fontSize: 13, color: 'var(--text-muted)', flex: 1 }}>{lendo || 'Foto dos envelopes que saíram. Você confere, escolhe para quem e confirma.'}</span>
+          <input ref={campoCodigo} className="form-input" autoFocus value={codigo} placeholder="🔫 Bipe o código do envelope" disabled={!!codNovo}
+            onChange={e => setCodigo(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); bipar(codigo); setCodigo(''); } }}
+            style={{ flex: '0 1 240px' }} title="Com a pistola: cada bipe põe 1 lente no envio" />
+          <span style={{ fontSize: 13, color: 'var(--text-muted)', flex: 1 }}>{lendo || 'Bipe ou tire a foto dos envelopes. Você confere, escolhe para quem e confirma.'}</span>
           <button className="btn btn-secondary" onClick={reporCastanho} title="Coloca no envio as lentes que a Castanho vendeu nas OS desde o último envio">🔁 Repor a Castanho</button>
+          {codNovo && <div style={{ flexBasis: '100%', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 13.5, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+            <span>Código novo <b style={{ fontFamily: 'monospace' }}>{codNovo.texto}</b>. Qual lente é? (só desta vez)</span>
+            <select className="form-input" value={codNovo.pid} onChange={e => setCodNovo(c => c && { ...c, pid: e.target.value })} style={{ width: 'auto' }}>
+              {prods.filter(p => p.tipo === codNovo.lido.tipo).map(p => <option key={p.product_id} value={p.product_id}>{p.nome}</option>)}
+            </select>
+            <button className="btn btn-primary" disabled={!codNovo.pid} onClick={salvarFamilia}>Salvar</button>
+            <button className="btn btn-secondary" onClick={() => setCodNovo(null)}>Cancelar</button>
+          </div>}
         </div>
   );
 
