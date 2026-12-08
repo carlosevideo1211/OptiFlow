@@ -1,4 +1,5 @@
 // Cartão "🔔 Para hoje" no Dashboard (Etapa 5, 04/12/2026). Só o dono e só onde store_settings.despesas_novo está ligado.
+// 07/12/2026: a "Saúde da empresa" saiu daqui (pedido do Carlos); fica só no Financeiro → Resultado.
 // Regras em ./avisosInicio.ts; lê o que as Etapas 1 a 4 já guardam (nada novo no banco).
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -13,8 +14,6 @@ import { useBaseLab } from '../lab/CompraGrandeTelas';
 import { carregarViagem } from '../../../supabase/functions/centofin-sync/viagem.ts';
 import { useDespesasNovo } from './DespesasNovo';
 import { COMPRA_DIAS_ANTES, diasEntre, montarAvisos, type Aviso } from './avisosInicio';
-import { carregarSaude } from './SaudeEmpresa';
-import { ICONE, type Saude } from './saude';
 
 const COR = { vermelho: '#ef4444', amarelo: '#d97706', azul: '#0e7490' };
 
@@ -28,11 +27,8 @@ function Cartao() {
   const navigate = useNavigate();
   const hoje = toLocalDateStr();
   const [dados, setDados] = useState<any>(null);
-  const [saude, setSaude] = useState<Saude | null>(null);   // Etapa 7: o sinal geral (a conta completa fica no Resultado)
   const [prods, setProds] = useState<Prod[]>([]);   // só carrega perto da compra grande (a conta é pesada)
   const { base } = useBaseLab(prods);
-
-  useEffect(() => { if (!tenantId) return; carregarSaude(tenantId, hoje, 2).then(setSaude).catch(() => setSaude(null)); }, [tenantId, hoje]);
 
   useEffect(() => { if (!tenantId) return; (async () => {
     const tenta = async <T,>(f: () => Promise<T>, se: T): Promise<T> => { try { return await f(); } catch { return se; } };
@@ -82,13 +78,6 @@ function Cartao() {
   return (
     <div className="card" style={{ padding: 16, marginBottom: 20, borderTop: `3px solid ${avisos.some(a => a.nivel === 'vermelho') ? COR.vermelho : avisos.length ? COR.amarelo : '#22c55e'}` }}>
       <b style={{ fontSize: 15 }}>🔔 Para hoje</b>
-      {saude && <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', marginTop: 6, flexWrap: 'wrap',
-        borderBottom: '1px solid var(--border)' }}>
-        <span style={{ fontSize: 13.5, flex: '1 1 220px', fontWeight: saude.geral === 'vermelho' ? 700 : 400, color: saude.geral === 'vermelho' ? COR.vermelho : undefined }}>
-          ❤️ Saúde da empresa {ICONE[saude.geral]} {saude.frase}</span>
-        <button className="btn btn-secondary" style={{ padding: '3px 10px', fontSize: 12.5 }}
-          onClick={() => navigate('/financeiro?aba=resultado')}>Ver a saúde →</button>
-      </div>}
       {avisos.length === 0
         ? <div style={{ fontSize: 13.5, marginTop: 8 }}>🟢 Tudo em dia.</div>
         : avisos.map((a, i) => <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0',
