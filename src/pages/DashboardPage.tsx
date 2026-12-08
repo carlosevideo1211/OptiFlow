@@ -167,7 +167,9 @@ export default function DashboardPage() {
   }, [tenantId]);
 
   return (
-    <div>
+    <div className="inicio-zoom">
+      {/* 07/12/2026 (Carlos): no computador o Início aparece como no zoom de 67% do navegador; no celular não muda */}
+      <style>{`@media (min-width: 1100px) { .inicio-zoom { zoom: 0.67; } }`}</style>
       {/* Banner Admin Visualizando */}
       {isAdminViewing && (
         <div style={{ position:'fixed', bottom:24, left:24, zIndex:9999, background:'linear-gradient(135deg,#6366f1,#06b6d4)', borderRadius:12, padding:'12px 20px', display:'flex', alignItems:'center', gap:12, boxShadow:'0 4px 20px rgba(99,102,241,0.5)' }}>
