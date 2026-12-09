@@ -73,6 +73,35 @@ export function ContagemPistola({ onde, prods, aoGravar }: { onde: 'loja' | 'lab
     setFamilias(m => ({ ...m, [codNovo.lido.familia]: codNovo.pid }));
     somar(codNovo.lido, codNovo.pid); setCodNovo(null);
   };
+  // 09/12/2026 ("ao bipar a tela muda"): a pistola digita o código e aperta Enter (algumas também Tab). Se o cursor não
+  // estava no campo (clicou na lente, na tabela...), o Enter apertava o botão que estava selecionado e a tela mudava.
+  // Agora, enquanto a contagem está aberta, todo bipe vem para cá, esteja o cursor onde estiver.
+  const biparRef = useRef(bipar); biparRef.current = bipar;
+  const codNovoRef = useRef(codNovo); codNovoRef.current = codNovo;
+  useEffect(() => {
+    let buf = '';
+    const tecla = (e: KeyboardEvent) => {
+      if (codNovoRef.current || e.ctrlKey || e.altKey || e.metaKey) return;
+      const alvo = e.target as HTMLElement | null;
+      const noCampo = alvo === campo.current;
+      const emOutroCampo = !noCampo && !!alvo && (['INPUT', 'TEXTAREA', 'SELECT'].includes(alvo.tagName) && (alvo as HTMLInputElement).type !== 'checkbox' || alvo.isContentEditable);
+      if (emOutroCampo) return;
+      if (noCampo) {
+        if (e.key === 'Tab') { e.preventDefault(); const v = campo.current?.value || ''; biparRef.current(v); setCodigo(''); }
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault(); e.stopPropagation();
+        if (buf) { biparRef.current(buf); buf = ''; }
+        campo.current?.focus();
+      } else if (e.key.length === 1) {
+        e.preventDefault(); e.stopPropagation(); buf += e.key;
+      }
+    };
+    window.addEventListener('keydown', tecla, true);
+    return () => window.removeEventListener('keydown', tecla, true);
+  }, []);
+
   const desfazer = () => setDados(d => {
     const [k, ...resto] = d.ultimos; if (!k) return d;
     const n = (d.contas[k] || 0) - 1; const contas = { ...d.contas };
