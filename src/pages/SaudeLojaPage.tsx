@@ -17,11 +17,14 @@ const mesNome = (m: string) => nomeMes(m).split(' ')[0];
 
 /** Estoque pelo custo: produtos da loja (custo × quantidade) e lentes do laboratório (metade do preço do par). */
 async function valorEstoque(tenantId: string) {
-  const [prods, labP] = await Promise.all([
-    fetchAllRows<any>((rf, rt) => supabase.from('products').select('cost_price, stock').eq('tenant_id', tenantId).eq('active', true).range(rf, rt)),
+  const [prods, labP, uni] = await Promise.all([
+    fetchAllRows<any>((rf, rt) => supabase.from('products').select('id, cost_price, stock').eq('tenant_id', tenantId).eq('active', true).range(rf, rt)),
     supabase.from('lab_produto').select('product_id, preco_par').eq('tenant_id', tenantId),
+    supabase.from('lentes_estoque_unico').select('tenant_id').eq('tenant_id', tenantId).maybeSingle(),
   ]);
-  const loja = prods.reduce((a, p) => a + Number(p.cost_price || 0) * Math.max(0, Number(p.stock || 0)), 0);
+  // estoque único ligado: as lentes do laboratório já entram pelo lab_grade (o products.stock delas é o mesmo estoque)
+  const doLab = new Set(uni.data ? (labP.data || []).map((r: any) => r.product_id) : []);
+  const loja = prods.filter(p => !doLab.has(p.id)).reduce((a, p) => a + Number(p.cost_price || 0) * Math.max(0, Number(p.stock || 0)), 0);
   let lab = 0;
   if ((labP.data || []).length) {
     const preco = new Map((labP.data || []).map((r: any) => [r.product_id, Number(r.preco_par || 0) / 2]));

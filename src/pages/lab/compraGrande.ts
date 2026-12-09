@@ -2,7 +2,7 @@
 // Mesma regra que o Carlos aprovou no Centofin (escritório da Castanho, Etapa 8):
 //  - estoque GERAL de cada grau = casa (lab_grade) + loja da Castanho (lentes_grade); negativo conta como 0;
 //  - procura = o que saiu pelas OS da Castanho (lentes_grade_mov 'os') + comprado no fornecedor local (motivo 'fora')
-//    + o que o laboratório mandou para a Solar (lab_mov 'envio', loja 'solar'). Envio para a Castanho não conta (é só
+//    + o que o laboratório mandou para as óticas (lab_mov 'envio', loja diferente de 'castanho'). Envio para a Castanho não conta (é só
 //    mudança de lugar: a venda da Castanho é que conta);
 //  - comprar = o que sai em (meses x 30 + entrega + reserva) dias pelo ritmo dos últimos 90 dias - o que tem;
 //    VS por par (peça avulsa custa metade), MF por lado; lente que nunca saiu fica fora da compra;
@@ -59,7 +59,8 @@ export function montarGraus(e: { prods: Prod[]; casa: GradeRow[]; loja: GradeRow
     if (r.motivo === 'os') somar(r, -Number(r.delta || 0));
     else if (r.motivo === 'fora') somar(r, Math.max(1, parseInt(String(r.obs || '1'), 10) || 1));
   }
-  for (const r of e.enviosLab) if (r.motivo === 'envio' && r.loja === 'solar') somar(r, -Number(r.delta || 0));
+  // envio para a Castanho é transferência (a venda já conta pela OS); para as outras óticas é venda
+  for (const r of e.enviosLab) if (r.motivo === 'envio' && r.loja && r.loja !== 'castanho') somar(r, -Number(r.delta || 0));
   for (const g of m.values()) g.geral = Math.max(g.loja, 0) + Math.max(g.casa, 0);
   return [...m.values()];
 }

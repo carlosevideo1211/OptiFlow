@@ -4,6 +4,7 @@
 //  - Lentes (loja e laboratório): reposição inteligente (./lab/reposicao.ts, 08/12/2026): cada grau "gira", "vende às
 //    vezes" ou está "parado" pelo que vendeu mês a mês; quem gira tem mínimo e máximo; chegou no mínimo, pede até o máximo.
 //  - Parado: lentes da loja com estoque e nenhuma venda em 6 meses (não comprar mais).
+//  - Estoque único ligado (08/12/2026): uma lista só — as lentes pelo estoque único (laboratório) e os outros produtos.
 import { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
@@ -14,6 +15,7 @@ import { toLocalDateStr } from './crediario/crediarioTypes';
 import { useBaseLab } from './lab/CompraGrandeTelas';
 import { type Prod } from './lab/compraGrande';
 import { LOJA_PRAZO_DIAS, planoLab, planoLoja } from './lab/reposicao';
+import { useEstoqueUnico } from './lab/estoqueUnico';
 
 const MESES = 6;
 const R0 = (v: number) => (v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0, minimumFractionDigits: 0 });
@@ -33,10 +35,10 @@ function periodo6() {
 }
 
 /** Loja: produtos abaixo do mínimo + graus de lente que venderam e acabaram (ou vão acabar). */
-function useLoja() {
+function useLoja(fora: Set<string> | null) {
   const { tenantId } = useAuth();
   const [dados, setDados] = useState<{ grupos: Grupo[]; custo: number; parados: number; valorParado: number } | null>(null);
-  useEffect(() => { if (!tenantId) return; (async () => {
+  useEffect(() => { if (!tenantId || !fora) return; (async () => {
     const p6 = periodo6();
     const [prods, gp, grade, vend] = await Promise.all([
       fetchAllRows<any>((rf, rt) => supabase.from('products').select('id, name, stock, min_stock, cost_price').eq('tenant_id', tenantId).eq('active', true).range(rf, rt)),
@@ -61,6 +63,7 @@ function useLoja() {
     const meses = Array.from({ length: MESES }, (_, i) => { const d = new Date(p6.de + 'T12:00:00'); d.setMonth(d.getMonth() + i); return toLocalDateStr(d).slice(0, 7); });
     const custo1 = new Map(prods.map(p => [p.id, Number(p.cost_price || 0)]));
     for (const [id, tp] of tipo) {
+      if (fora.has(id)) continue;   // lente do estoque único: entra pela lista do laboratório
       const m = new Map<string, { esf: number; cil: number; adicao: number; olho: string; tem: number; porMes: number[] }>();
       const pegar = (r: any) => { const k = chave(r.esf, r.cil, r.adicao, r.olho); let x = m.get(k);
         if (!x) { x = { esf: +r.esf, cil: +r.cil, adicao: +r.adicao, olho: r.olho || '', tem: 0, porMes: meses.map(() => 0) }; m.set(k, x); } return x; };
@@ -84,7 +87,7 @@ function useLoja() {
     }
     grupos.sort((a, b) => a.nome.localeCompare(b.nome));
     setDados({ grupos, custo, parados, valorParado });
-  })(); }, [tenantId]);
+  })(); }, [tenantId, fora]);
   return dados;
 }
 
@@ -92,22 +95,26 @@ function useLoja() {
 function useLab(ligado: boolean) {
   const { tenantId } = useAuth();
   const [prods, setProds] = useState<Prod[]>([]);
+  const [custo, setCusto] = useState<Map<string, number>>(new Map());
   useEffect(() => { if (!tenantId || !ligado) return; (async () => {
     const { data } = await supabase.from('lab_produto').select('product_id, tipo').eq('tenant_id', tenantId);
     const ids = (data || []).map((r: any) => r.product_id);
-    const { data: ps } = ids.length ? await supabase.from('products').select('id, name').in('id', ids) : { data: [] as any[] };
+    const { data: ps } = ids.length ? await supabase.from('products').select('id, name, cost_price').in('id', ids) : { data: [] as any[] };
     const nomes = new Map((ps || []).map((p: any) => [p.id, String(p.name).trim()]));
+    setCusto(new Map((ps || []).map((p: any) => [p.id, Number(p.cost_price || 0)])));
     setProds((data || []).map((r: any) => ({ product_id: r.product_id, tipo: r.tipo, nome: nomes.get(r.product_id) || '?' })));
   })(); }, [tenantId, ligado]);
   const { base } = useBaseLab(prods);
   return useMemo(() => {
     if (!base) return null;
     const prazoDias = base.ajustes.entrega_dias + base.ajustes.reserva_dias;
+    let parados = 0, valorParado = 0;
     const grupos: Grupo[] = prods.map(p => {
       const linhas: Linha[] = [];
       for (const g of base.graus.filter(x => x.product_id === p.product_id)) {
         if (p.tipo === 'mf' && (!+g.adicao || !['R', 'L'].includes(g.olho)) && g.geral <= 0) continue;
         const pl = planoLab({ tipo: p.tipo, geral: g.geral, p30: g.p30, p90: g.p90, p180: g.p180, diasHist: base.diasHist, prazoDias });
+        if (pl.classe === 'parado') { parados += Math.max(0, g.geral); valorParado += Math.max(0, g.geral) * (custo.get(p.product_id) || 0); continue; }
         if (pl.comprar > 0) linhas.push({ grau: descGrau(p.tipo, g),
           info: `tem ${g.geral} · ${pl.classe === 'gira' ? `sai ${String(pl.media).replace('.', ',')}/mês · mín ${pl.minimo} · máx ${pl.maximo}` : 'sai às vezes'}`,
           comprar: pl.comprar });
@@ -115,8 +122,8 @@ function useLab(ligado: boolean) {
       linhas.sort((a, b) => a.grau.localeCompare(b.grau, 'pt-BR', { numeric: true }));
       return { id: p.product_id, nome: p.nome, comprar: linhas.reduce((a, l) => a + l.comprar, 0), linhas };
     }).filter(g => g.linhas.length).sort((a, b) => a.nome.localeCompare(b.nome));
-    return { grupos, previa: base.diasHist < 90, pedido: base.ajustes.data_pedido };
-  }, [base, prods]);
+    return { grupos, previa: base.diasHist < 90, pedido: base.ajustes.data_pedido, parados, valorParado };
+  }, [base, prods, custo]);
 }
 
 export default function ReporPage() {
@@ -130,21 +137,27 @@ export default function ReporPage() {
     if (!tenantId || !dono) return;
     supabase.from('lab_produto').select('*', { count: 'exact', head: true }).eq('tenant_id', tenantId).then(({ count }) => setPodeLab(!!count));
   }, [tenantId, dono]);
-  const loja = useLoja();
-  const lab = useLab(podeLab);
-  const atual = onde === 'lab' ? lab : loja;
+  const unico = useEstoqueUnico();
+  const fora = useMemo(() => !unico.pronto ? null : unico.ligado ? unico.idsLab : new Set<string>(), [unico]);
+  const loja = useLoja(fora);
+  const lab = useLab(podeLab || unico.ligado);
+  const junto = unico.ligado && podeLab;   // estoque único: uma lista só (lentes do estoque único + outros produtos)
+  const atual = junto ? (lab && loja ? { grupos: [...lab.grupos, ...loja.grupos].sort((a, b) => a.nome.localeCompare(b.nome)) } : null)
+    : onde === 'lab' ? lab : loja;
+  const parado = junto ? (lab && loja ? { n: lab.parados + loja.parados, v: lab.valorParado + loja.valorParado } : null)
+    : loja ? { n: loja.parados, v: loja.valorParado } : null;
   const grupos = atual?.grupos || [];
   const itens = grupos.reduce((a, g) => a + (g.linhas.length || 1), 0);
   const pecas = grupos.reduce((a, g) => a + g.comprar, 0);
 
   const imprimir = () => {
     const hoje = toLocalDateStr();
-    const titulo = `Pedido de reposição — ${onde === 'lab' ? 'Laboratório' : 'Loja'}`;
+    const titulo = junto ? 'Pedido de reposição' : `Pedido de reposição — ${onde === 'lab' ? 'Laboratório' : 'Loja'}`;
     const body = `<h2>${titulo}</h2><div class="muted">${hoje.split('-').reverse().join('/')} · ${pecas} peças</div>
       <table><thead><tr><th>Produto</th><th>Grau</th><th class="n">Comprar</th></tr></thead><tbody>
       ${grupos.flatMap(g => g.linhas.length ? g.linhas.map(l => `<tr><td>${g.nome}</td><td>${l.grau}</td><td class="n"><b>${l.comprar}</b></td></tr>`)
         : [`<tr><td>${g.nome}</td><td></td><td class="n"><b>${g.comprar}</b></td></tr>`]).join('')}</tbody></table>`;
-    abrirDocumentoImprimivel({ title: titulo, filename: `reposicao_${onde}_${hoje}.pdf`, body, excel: { filename: `reposicao_${onde}_${hoje}.xlsx` },
+    abrirDocumentoImprimivel({ title: titulo, filename: `reposicao_${junto ? 'geral' : onde}_${hoje}.pdf`, body, excel: { filename: `reposicao_${junto ? 'geral' : onde}_${hoje}.xlsx` },
       css: `body{font-family:Arial,sans-serif;color:#000;font-size:13px} table{border-collapse:collapse;width:100%} th,td{border:1px solid #000;padding:3px 6px;text-align:left}
         th{background:#eee} td.n,th.n{text-align:right} .muted{color:#555;margin-bottom:8px}` });
   };
@@ -165,12 +178,12 @@ export default function ReporPage() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 12, marginBottom: 14 }}>
         {quadro('Para repor', atual ? `${itens} ${itens === 1 ? 'item' : 'itens'}` : '…', atual ? `${pecas} peças · o que saiu e falta` : '', itens ? VERMELHO : undefined)}
         {quadro('Dinheiro no estoque', loja ? R0(loja.custo) : '…', 'pelo custo')}
-        {quadro(`Parado (sem venda ${MESES} meses)`, loja ? `${loja.parados} lentes` : '…', loja ? `${R0(loja.valorParado)} pelo custo · não comprar mais` : '')}
+        {quadro(`Parado (sem venda ${MESES} meses)`, parado ? `${parado.n} lentes` : '…', parado ? `${R0(parado.v)} pelo custo · não comprar mais` : '')}
       </div>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
-        {podeLab && <div style={{ display: 'inline-flex', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
+        {podeLab && !junto && <div style={{ display: 'inline-flex', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
           {pilula('loja', '🏪 Loja')}{pilula('lab', '🔬 Laboratório')}</div>}
-        <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{onde === 'lab'
+        <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{junto || onde === 'lab'
           ? `Pedido ao fornecedor: uma vez por mês${lab?.pedido ? ` · próximo em ${lab.pedido.split('-').reverse().join('/')}` : ''}${lab?.previa ? ' · prévia: menos de 90 dias de vendas' : ''}`
           : `Pedido ao laboratório: toda semana (chega em ${LOJA_PRAZO_DIAS} dias)`}</span>
         <div style={{ flex: 1 }} />

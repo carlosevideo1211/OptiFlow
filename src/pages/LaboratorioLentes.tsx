@@ -21,6 +21,7 @@ import { LOJAS, definirOticas, nomeLoja } from './lab/oticasLista';
 import { OticasTela } from './lab/OticasTela';
 import { FAMILIAS, lerCodigo, type Lido } from './lab/codigoBarras';
 import { ContagemPistola } from './lab/ContagemPistola';
+import { MovimentosUnico } from './lab/MovimentosUnico';
 
 interface LabProd { product_id: string; tipo: 'vs' | 'mf'; preco_par: number; nome: string; }
 interface Cel { esf: number; cil: number; adicao: number; olho: string; quantidade: number; }
@@ -47,10 +48,12 @@ const CSS_DOC = `body{font-family:Arial,sans-serif;color:#000;font-size:13px} h2
   table{border-collapse:collapse;width:100%;margin-bottom:8px} th,td{border:1px solid #000;padding:3px 6px;text-align:left}
   th{background:#eee} td.n,th.n{text-align:right} .muted{color:#555}`;
 
-export default function LaboratorioLentes() {
+// unico (08/12/2026): estoque único ligado — a Castanho vende direto deste estoque pela OS (sem envio para ela),
+// abas Estoque · Vendas e envios · Movimentos · Dinheiro; a Compra virou o Repor.
+export default function LaboratorioLentes({ unico = false }: { unico?: boolean } = {}) {
   const { tenantId } = useAuth();
   // 4 abas (06/12/2026, pedido do Carlos: "as telas não podem ficar poluídas"). Antes eram 7 abas soltas.
-  const [aba, setAba] = useState<'vendas' | 'estoque' | 'dinheiro' | 'compra'>('vendas');
+  const [aba, setAba] = useState<'vendas' | 'estoque' | 'dinheiro' | 'compra' | 'movimentos'>(unico ? 'estoque' : 'vendas');
   const [sub, setSub] = useState<{ vendas: 'oticas' | 'envios'; dinheiro: 'conta' | 'relatorio'; compra: 'lista' | 'viagem' }>(
     { vendas: 'oticas', dinheiro: 'conta', compra: 'lista' });
   const [mexer, setMexer] = useState(false);
@@ -60,7 +63,9 @@ export default function LaboratorioLentes() {
   const [carregando, setCarregando] = useState(true);
   const [modo, setModo] = useState<Modo>('enviar');
   const [cesta, setCesta] = useState<ItemEnvio[]>([]);
-  const [loja, setLoja] = useState('castanho');
+  const [loja, setLoja] = useState(unico ? '' : 'castanho');
+  const lojasEnvio = () => unico ? LOJAS.filter(l => l.id !== 'castanho') : LOJAS;
+  useEffect(() => { if (unico && (!loja || loja === 'castanho')) setLoja(lojasEnvio()[0]?.id || ''); });  // eslint-disable-line react-hooks/exhaustive-deps
   const [obs, setObs] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [dataEnvio, setDataEnvio] = useState(toLocalDateStr());   // dia da venda (para lançar vendas de dias passados)
@@ -353,7 +358,7 @@ export default function LaboratorioLentes() {
             onChange={e => setCodigo(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); bipar(codigo); setCodigo(''); } }}
             style={{ flex: '0 1 240px' }} title="Com a pistola: cada bipe põe 1 lente no envio" />
           <span style={{ fontSize: 13, color: 'var(--text-muted)', flex: 1 }}>{lendo || 'Bipe ou tire a foto dos envelopes. Você confere, escolhe para quem e confirma.'}</span>
-          <button className="btn btn-secondary" onClick={reporCastanho} title="Coloca no envio as lentes que a Castanho vendeu nas OS desde o último envio">🔁 Repor a Castanho</button>
+          {!unico && <button className="btn btn-secondary" onClick={reporCastanho} title="Coloca no envio as lentes que a Castanho vendeu nas OS desde o último envio">🔁 Repor a Castanho</button>}
           {codNovo && <div style={{ flexBasis: '100%', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 13.5, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
             <span>Código novo <b style={{ fontFamily: 'monospace' }}>{codNovo.texto}</b>. Qual lente é? (só desta vez)</span>
             <select className="form-input" value={codNovo.pid} onChange={e => setCodNovo(c => c && { ...c, pid: e.target.value })} style={{ width: 'auto' }}>
@@ -370,7 +375,8 @@ export default function LaboratorioLentes() {
   return (
     <div>
       <div style={{ display: 'flex', gap: 0, marginBottom: 14, borderBottom: '2px solid var(--border)', flexWrap: 'wrap' }}>
-        {btnAba('vendas', '🛒 Vendas')}{btnAba('estoque', '📦 Estoque')}{btnAba('dinheiro', '💰 Dinheiro')}{btnAba('compra', '🧳 Compra')}
+        {unico ? <>{btnAba('estoque', '📦 Estoque')}{btnAba('vendas', '🛒 Vendas e envios')}{btnAba('movimentos', '📋 Movimentos')}{btnAba('dinheiro', '💰 Dinheiro')}</>
+          : <>{btnAba('vendas', '🛒 Vendas')}{btnAba('estoque', '📦 Estoque')}{btnAba('dinheiro', '💰 Dinheiro')}{btnAba('compra', '🧳 Compra')}</>}
         <div style={{ flex: 1 }} />
         <button onClick={() => setVerAjustes(v => !v)} title="Preços de compra, data do pedido, fornecedor local e mínimo da prateleira"
           style={{ padding: '9px 12px', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: 13, background: verAjustes ? '#0e7490' : 'transparent', color: verAjustes ? 'white' : 'var(--text-muted)', borderRadius: '6px 6px 0 0' }}>⚙️ Ajustes</button>
@@ -385,7 +391,7 @@ export default function LaboratorioLentes() {
         {cesta.length > 0 && (aba === 'vendas' || aba === 'estoque') && <div className="card" style={{ padding: 14, marginBottom: 12, borderTop: '3px solid #6366f1' }}>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }}>
             <b>Envio para</b>
-            {seg<string>(loja, setLoja, LOJAS.map(l => [l.id, l.curto] as [string, string]))}
+            {seg<string>(loja, setLoja, lojasEnvio().map(l => [l.id, l.curto] as [string, string]))}
             <span><b>{totCesta.pecas}</b> lentes · <b>{pares(totCesta.pecas)}</b> pares · <b style={{ color: '#22c55e' }}>{R$(totCesta.valor)}</b></span>
             <div style={{ flex: 1 }} />
             <button className="btn btn-secondary" onClick={() => setCesta([])}>Limpar</button>
@@ -433,6 +439,7 @@ export default function LaboratorioLentes() {
           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}><span style={{ background: 'rgba(239,68,68,.25)', padding: '0 6px' }}>vermelho</span> = acabou</div>
         </div>}
       </>}
+      {aba === 'movimentos' && <MovimentosUnico prods={prods} />}
       {aba === 'dinheiro' && <>
         {btnSub('dinheiro', [['conta', '💰 Conta do laboratório'], ['relatorio', '📊 Relatório do mês']])}
         {sub.dinheiro === 'conta' ? <ContaLab key={versaoAj} prods={prods} /> : <><Relatorio prods={prods} /><QuantoSaiu key={versaoAj} prods={prods} /></>}

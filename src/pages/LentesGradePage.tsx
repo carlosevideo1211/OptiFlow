@@ -12,6 +12,7 @@ import { toLocalDateStr } from './crediario/crediarioTypes';
 import { abrirDocumentoImprimivel, type CelulaExcel, type OpcoesExcel, type PlanilhaExcel } from '../utils/printDoc';
 import LaboratorioLentes from './LaboratorioLentes';
 import { ContagemPistola } from './lab/ContagemPistola';
+import { useEstoqueUnico } from './lab/estoqueUnico';
 
 // Letra da coluna do Excel (0 -> A, 25 -> Z, 26 -> AA)
 const XLSX_COL = (c: number): string => (c >= 26 ? XLSX_COL(Math.floor(c / 26) - 1) : '') + String.fromCharCode(65 + (c % 26));
@@ -52,6 +53,7 @@ export default function LentesGradePage() {
   // de uma conta que tem lentes cadastradas no laboratório (lab_produto).
   const donoDaConta = ['master', 'system_admin'].includes((user as any)?.role);
   const [podeLab, setPodeLab] = useState(false);
+  const unico = useEstoqueUnico();   // estoque único ligado: as lentes do laboratório são lidas do estoque único
   const [onde, setOnde] = useState<'loja' | 'lab'>('loja');
   useEffect(() => {
     setPodeLab(false);
@@ -108,13 +110,14 @@ export default function LentesGradePage() {
   const carregar = async () => {
     if (!tenantId || !prodId) return;
     setCarregando(true);
-    const rows = await fetchAllRows<any>((rf, rt) => supabase.from('lentes_grade').select('id, esf, cil, adicao, olho, quantidade, conferir')
+    const doLab = unico.ligado && unico.idsLab.has(prodId);
+    const rows = await fetchAllRows<any>((rf, rt) => supabase.from(doLab ? 'lab_grade' : 'lentes_grade').select(doLab ? 'id, esf, cil, adicao, olho, quantidade' : 'id, esf, cil, adicao, olho, quantidade, conferir')
       .eq('tenant_id', tenantId).eq('product_id', prodId).range(rf, rt));
     const m: Record<string, Cel> = {};
     rows.forEach(r => { const c = { ...r, esf: +r.esf, cil: +r.cil, adicao: +r.adicao }; m[chave(c.esf, c.cil, c.adicao, c.olho)] = c; });
     setCels(m); setCarregando(false);
   };
-  useEffect(() => { carregar(); }, [prodId]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { carregar(); }, [prodId, unico.ligado]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // vendas dos últimos 6 meses deste produto, por grau
   const vendidasGrau = useMemo(() => {
@@ -299,6 +302,11 @@ export default function LentesGradePage() {
         style={{ padding: '6px 14px', border: 'none', cursor: 'pointer', fontSize: 13, fontWeight: 700,
           background: onde === k ? (k === 'lab' ? '#0e7490' : '#6366f1') : 'transparent', color: onde === k ? '#fff' : 'var(--text-muted)' }}>{t}</button>)}
     </div> : null);
+  if (unico.ligado && podeLab) return (
+    <div style={{ padding: 20 }}>
+      <h1 style={{ fontSize: 22, fontWeight: 800, margin: '0 0 12px' }}>👓 Lentes por grau</h1>
+      <LaboratorioLentes unico />
+    </div>);
   if (onde === 'lab') return (
     <div style={{ padding: 20 }}>
       <h1 style={{ fontSize: 22, fontWeight: 800, margin: '0 0 4px' }}>👓 Lentes por grau{local}</h1>
@@ -329,7 +337,7 @@ export default function LentesGradePage() {
             <div style={{ flex: 1 }} />
             <select className="form-input" style={{ width: 'auto', padding: '5px 8px', fontSize: 13 }} value={visao} onChange={e => setVisao(e.target.value as Visao)} title="O que mostrar na grade">
               <option value="estoque">Mostrar: estoque</option><option value="vendas">Mostrar: vendidas ({MESES_GIRO} meses)</option><option value="cobertura">Mostrar: meses de estoque</option></select>
-            {mexer ? seg<Modo>(modo, setModo, [['entrada', '➕ Entrada'], ['saida', '➖ Saída'], ['contagem', '🔢 Contagem']])
+            {unico.ligado && unico.idsLab.has(prodId) ? null : mexer ? seg<Modo>(modo, setModo, [['entrada', '➕ Entrada'], ['saida', '➖ Saída'], ['contagem', '🔢 Contagem']])
               : <button className="btn btn-secondary" onClick={() => setMexer(true)}>✏️ Mexer no estoque</button>}
             <select className="form-input" style={{ width: 'auto', padding: '5px 8px', fontSize: 13 }} value="" onChange={e => { if (e.target.value) imprimir(e.target.value === 'folha'); }}>
               <option value="">🖨️ Imprimir…</option><option value="estoque">O estoque</option><option value="folha">Folha de contagem</option></select>
