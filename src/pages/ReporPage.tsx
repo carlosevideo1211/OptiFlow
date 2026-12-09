@@ -1,8 +1,8 @@
 // 🔄 Repor — 4º comando do Estoque (08/12/2026, pedido do Carlos: as telas de hoje ficam como estão; "trabalhar só com
 // reposição e não com estoque fixo"). Uma lista só do que saiu e precisa voltar, com o pedido pronto para imprimir.
 //  - Loja, produtos sem grade: abaixo do mínimo cadastrado → comprar até o mínimo.
-//  - Loja, lentes por grau: grau que vendeu nos últimos 6 meses → ter o que vende em 2 meses (pelo menos 1) − o que tem.
-//  - Laboratório (só o dono): a mesma regra da compra grande (./lab/compraGrande.ts), mas para 1 mês + entrega + reserva.
+//  - Lentes (loja e laboratório): reposição inteligente (./lab/reposicao.ts, 08/12/2026): cada grau "gira", "vende às
+//    vezes" ou está "parado" pelo que vendeu mês a mês; quem gira tem mínimo e máximo; chegou no mínimo, pede até o máximo.
 //  - Parado: lentes da loja com estoque e nenhuma venda em 6 meses (não comprar mais).
 import { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
@@ -12,9 +12,10 @@ import { fetchAllRows } from '../lib/fetchAll';
 import { abrirDocumentoImprimivel } from '../utils/printDoc';
 import { toLocalDateStr } from './crediario/crediarioTypes';
 import { useBaseLab } from './lab/CompraGrandeTelas';
-import { listaCompra, type Prod } from './lab/compraGrande';
+import { type Prod } from './lab/compraGrande';
+import { LOJA_PRAZO_DIAS, planoLab, planoLoja } from './lab/reposicao';
 
-const MESES = 6, COBRIR = 2;
+const MESES = 6;
 const R0 = (v: number) => (v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0, minimumFractionDigits: 0 });
 const g2 = (v: number, sinal = true) => (sinal && v > 0 ? '+' : '') + v.toFixed(2).replace('.', ',');
 const descGrau = (tipo: string, x: { esf: number; cil: number; adicao: number; olho: string }) =>
@@ -34,7 +35,7 @@ function periodo6() {
 /** Loja: produtos abaixo do mínimo + graus de lente que venderam e acabaram (ou vão acabar). */
 function useLoja() {
   const { tenantId } = useAuth();
-  const [dados, setDados] = useState<{ grupos: Grupo[]; custo: number; parados: number } | null>(null);
+  const [dados, setDados] = useState<{ grupos: Grupo[]; custo: number; parados: number; valorParado: number } | null>(null);
   useEffect(() => { if (!tenantId) return; (async () => {
     const p6 = periodo6();
     const [prods, gp, grade, vend] = await Promise.all([
@@ -56,25 +57,31 @@ function useLoja() {
     }
     // lentes por grau
     const porNome = new Map([...tipo.keys()].map(id => [nome.get(id) || '?', id]));
-    let parados = 0;
+    let parados = 0, valorParado = 0;
+    const meses = Array.from({ length: MESES }, (_, i) => { const d = new Date(p6.de + 'T12:00:00'); d.setMonth(d.getMonth() + i); return toLocalDateStr(d).slice(0, 7); });
+    const custo1 = new Map(prods.map(p => [p.id, Number(p.cost_price || 0)]));
     for (const [id, tp] of tipo) {
-      const m = new Map<string, { esf: number; cil: number; adicao: number; olho: string; tem: number; vend: number }>();
+      const m = new Map<string, { esf: number; cil: number; adicao: number; olho: string; tem: number; porMes: number[] }>();
       const pegar = (r: any) => { const k = chave(r.esf, r.cil, r.adicao, r.olho); let x = m.get(k);
-        if (!x) { x = { esf: +r.esf, cil: +r.cil, adicao: +r.adicao, olho: r.olho || '', tem: 0, vend: 0 }; m.set(k, x); } return x; };
+        if (!x) { x = { esf: +r.esf, cil: +r.cil, adicao: +r.adicao, olho: r.olho || '', tem: 0, porMes: meses.map(() => 0) }; m.set(k, x); } return x; };
       for (const r of grade) if (r.product_id === id) pegar(r).tem += Number(r.quantidade || 0);
-      for (const v of (vend.data || []) as any[]) if (porNome.get(String(v.produto).trim()) === id) pegar(v).vend += Number(v.lentes || 0);
+      for (const v of (vend.data || []) as any[]) {
+        if (porNome.get(String(v.produto).trim()) !== id) continue;
+        const i = meses.indexOf(v.mes); if (i >= 0) pegar(v).porMes[i] += Number(v.lentes || 0);
+      }
       const linhas: Linha[] = [];
       for (const x of m.values()) {
-        const tem = Math.max(0, x.tem);
-        if (!x.vend) { parados += tem; continue; }
-        const alvo = Math.max(1, Math.ceil(x.vend / MESES * COBRIR - 1e-9));
-        if (alvo > tem) linhas.push({ grau: descGrau(tp, x), info: `tem ${tem} · vendeu ${x.vend} em ${MESES} meses`, comprar: alvo - tem });
+        const pl = planoLoja({ tipo: tp, tem: x.tem, porMes: x.porMes });
+        if (pl.classe === 'parado') { parados += Math.max(0, x.tem); valorParado += Math.max(0, x.tem) * (custo1.get(id) || 0); continue; }
+        if (pl.comprar > 0) linhas.push({ grau: descGrau(tp, x),
+          info: `tem ${Math.max(0, x.tem)} · ${pl.classe === 'gira' ? `vende ${String(pl.media).replace('.', ',')}/mês · mín ${pl.minimo} · máx ${pl.maximo}` : 'vende às vezes'}`,
+          comprar: pl.comprar });
       }
       linhas.sort((a, b) => a.grau.localeCompare(b.grau, 'pt-BR', { numeric: true }));
       if (linhas.length) grupos.push({ id, nome: nome.get(id) || '?', comprar: linhas.reduce((a, l) => a + l.comprar, 0), linhas });
     }
     grupos.sort((a, b) => a.nome.localeCompare(b.nome));
-    setDados({ grupos, custo, parados });
+    setDados({ grupos, custo, parados, valorParado });
   })(); }, [tenantId]);
   return dados;
 }
@@ -93,13 +100,19 @@ function useLab(ligado: boolean) {
   const { base } = useBaseLab(prods);
   return useMemo(() => {
     if (!base) return null;
-    const c = listaCompra(base.graus, prods, base.ajustes, base.diasHist, 1);
-    const grupos: Grupo[] = c.porProduto.filter(p => p.pecas).map(p => ({ id: p.product_id, nome: p.nome, comprar: p.pecas,
-      linhas: c.itens.filter(i => i.product_id === p.product_id)
-        .map(i => ({ grau: descGrau(p.tipo, i), info: `tem ${i.geral} · saiu ${i.p90} em ${c.janela} dias`, comprar: i.comprar }))
-        .sort((a, b) => a.grau.localeCompare(b.grau, 'pt-BR', { numeric: true })) }))
-      .sort((a, b) => a.nome.localeCompare(b.nome));
-    return { grupos, previa: c.previa };
+    const prazoDias = base.ajustes.entrega_dias + base.ajustes.reserva_dias;
+    const grupos: Grupo[] = prods.map(p => {
+      const linhas: Linha[] = [];
+      for (const g of base.graus.filter(x => x.product_id === p.product_id)) {
+        const pl = planoLab({ tipo: p.tipo, geral: g.geral, p30: g.p30, p90: g.p90, p180: g.p180, diasHist: base.diasHist, prazoDias });
+        if (pl.comprar > 0) linhas.push({ grau: descGrau(p.tipo, g),
+          info: `tem ${g.geral} · ${pl.classe === 'gira' ? `sai ${String(pl.media).replace('.', ',')}/mês · mín ${pl.minimo} · máx ${pl.maximo}` : 'sai às vezes'}`,
+          comprar: pl.comprar });
+      }
+      linhas.sort((a, b) => a.grau.localeCompare(b.grau, 'pt-BR', { numeric: true }));
+      return { id: p.product_id, nome: p.nome, comprar: linhas.reduce((a, l) => a + l.comprar, 0), linhas };
+    }).filter(g => g.linhas.length).sort((a, b) => a.nome.localeCompare(b.nome));
+    return { grupos, previa: base.diasHist < 90, pedido: base.ajustes.data_pedido };
   }, [base, prods]);
 }
 
@@ -149,12 +162,14 @@ export default function ReporPage() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 12, marginBottom: 14 }}>
         {quadro('Para repor', atual ? `${itens} ${itens === 1 ? 'item' : 'itens'}` : '…', atual ? `${pecas} peças · o que saiu e falta` : '', itens ? VERMELHO : undefined)}
         {quadro('Dinheiro no estoque', loja ? R0(loja.custo) : '…', 'pelo custo')}
-        {quadro(`Parado (sem venda ${MESES} meses)`, loja ? `${loja.parados} lentes` : '…', 'não comprar mais')}
+        {quadro(`Parado (sem venda ${MESES} meses)`, loja ? `${loja.parados} lentes` : '…', loja ? `${R0(loja.valorParado)} pelo custo · não comprar mais` : '')}
       </div>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
         {podeLab && <div style={{ display: 'inline-flex', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
           {pilula('loja', '🏪 Loja')}{pilula('lab', '🔬 Laboratório')}</div>}
-        {onde === 'lab' && lab?.previa && <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>prévia: menos de 90 dias de vendas</span>}
+        <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{onde === 'lab'
+          ? `Pedido ao fornecedor: uma vez por mês${lab?.pedido ? ` · próximo em ${lab.pedido.split('-').reverse().join('/')}` : ''}${lab?.previa ? ' · prévia: menos de 90 dias de vendas' : ''}`
+          : `Pedido ao laboratório: toda semana (chega em ${LOJA_PRAZO_DIAS} dias)`}</span>
         <div style={{ flex: 1 }} />
         <button className="btn btn-primary" onClick={imprimir} disabled={!grupos.length}>🖨️ Imprimir pedido</button>
       </div>

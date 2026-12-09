@@ -1,0 +1,57 @@
+// Reposição inteligente (08/12/2026, Carlos: "um sistema inteligente que pegue as lentes que foram vendidas mês a mês e
+// monte uma estratégia de reposição para que o estoque sempre fique positivo"; "Pode fazer"). Conta pura, sem React.
+// Cada grau cai num de 3 grupos:
+//  - GIRA (vende quase todo mês): mínimo = o que vende enquanto a lente demora a chegar + folga; máximo = mínimo + 1 mês.
+//    Chegou no mínimo → pede o que falta para o máximo.
+//  - ÀS VEZES: fica só 1 (VS: 1 par = 2 lentes).
+//  - PARADO: não compra; vende o que tem.
+// A média dá mais peso aos 3 meses mais recentes. Grau que vendeu sem ter (estoque negativo) ganha +1 no mínimo.
+// Refeita a cada vez que a tela abre: a conta aprende sozinha com as vendas novas.
+
+export type Classe = 'gira' | 'as_vezes' | 'parado';
+export type Plano = { classe: Classe; media: number; minimo: number; maximo: number; comprar: number };
+
+export const LOJA_PRAZO_DIAS = 7;   // o laboratório manda para a loja toda semana
+export const LOJA_FOLGA_DIAS = 7;
+export const MESES_OLHAR = 6;
+export const GIRA_MESES = 3;        // vendeu em 3 ou mais dos 6 meses = gira
+
+const par = (tipo: string, q: number) => (tipo !== 'mf' && q % 2 ? q + 1 : q);
+
+/** Média mensal com mais peso nos 3 meses mais recentes (porMes do mais antigo ao mais novo). */
+export function mediaPesada(porMes: number[]) {
+  let s = 0, w = 0;
+  porMes.forEach((v, i) => { const p = i >= porMes.length - 3 ? 2 : 1; s += v * p; w += p; });
+  return w ? s / w : 0;
+}
+
+function montar(classe: Classe, tipo: string, tem: number, media: number, prazoDias: number, vendeuSemTer: boolean, arredondarPar: boolean): Plano {
+  if (classe === 'parado') return { classe, media, minimo: 0, maximo: 0, comprar: 0 };
+  let minimo: number, maximo: number;
+  if (classe === 'as_vezes') { minimo = maximo = tipo === 'mf' ? 1 : 2; }
+  else {
+    minimo = Math.max(1, Math.ceil(media * prazoDias / 30 - 1e-9)) + (vendeuSemTer ? 1 : 0);
+    maximo = minimo + Math.max(1, Math.ceil(media - 1e-9));
+  }
+  if (arredondarPar) { minimo = par(tipo, minimo); maximo = par(tipo, maximo); }
+  const t = Math.max(0, tem);
+  const comprar = t <= minimo && (classe === 'gira' || t < minimo) ? maximo - t : 0;
+  return { classe, media: Math.round(media * 10) / 10, minimo, maximo, comprar: arredondarPar ? par(tipo, comprar) : comprar };
+}
+
+/** Loja: vendas por mês do grau (6 meses, do mais antigo ao mais novo) e o que tem na prateleira. */
+export function planoLoja(e: { tipo: string; tem: number; porMes: number[] }): Plano {
+  const meses = e.porMes.filter(v => v > 0).length;
+  const classe: Classe = meses >= GIRA_MESES ? 'gira' : meses > 0 ? 'as_vezes' : 'parado';
+  return montar(classe, e.tipo, e.tem, mediaPesada(e.porMes), LOJA_PRAZO_DIAS + LOJA_FOLGA_DIAS, e.tem < 0, false);
+}
+
+/** Laboratório: saídas em 30/90/180 dias (montarGraus), estoque geral (casa + loja) e prazo do fornecedor (entrega + reserva). */
+export function planoLab(e: { tipo: string; geral: number; p30: number; p90: number; p180: number; diasHist: number; prazoDias: number }): Plano {
+  const janela = Math.max(14, Math.min(90, e.diasHist || 90));
+  const mesRecente = e.p30 * 30 / Math.min(30, janela);
+  const mesTrimestre = e.p90 * 30 / janela;
+  const media = (2 * mesRecente + mesTrimestre) / 3;
+  const classe: Classe = e.p90 >= 3 ? 'gira' : e.p180 > 0 ? 'as_vezes' : 'parado';
+  return montar(classe, e.tipo, e.geral, media, e.prazoDias, e.geral < 0, true);
+}
