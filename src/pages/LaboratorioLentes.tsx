@@ -432,7 +432,7 @@ export default function LaboratorioLentes({ unico = false }: { unico?: boolean }
             {mexer ? seg<Modo>(modo, setModo, [['enviar', '📦 Pôr no envio'], ['entrada', '➕ Entrada'], ['saida', '➖ Quebra'], ['contagem', '🔢 Contagem']])
               : <button className="btn btn-secondary" onClick={() => setMexer(true)}>✏️ Mexer no estoque</button>}
           </div>
-          {mexer && modo === 'contagem' && <ContagemPistola onde="lab" prods={prods} aoGravar={carregar} />}
+          {mexer && modo === 'contagem' && <ContagemPistola onde="lab" prods={prods} aoGravar={carregar} lenteDaVez={prodId} />}
           {mexer && <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 8 }}>{modo === 'enviar' ? 'Cada clique põe 1 lente no envio (botão direito tira).' : 'Cada clique muda 1 lente neste grau.'}</div>}
           {carregando ? <div style={{ padding: 20 }}>Carregando…</div> : prod.tipo === 'vs'
             ? <>{tabelaVS('Esférico positivo (0,00 a +6,00)', faixa(0, 6))}{tabelaVS('Esférico negativo (−0,25 a −6,00)', faixa(-0.25, -6))}</>

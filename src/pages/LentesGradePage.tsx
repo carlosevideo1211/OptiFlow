@@ -342,7 +342,7 @@ export default function LentesGradePage() {
             <select className="form-input" style={{ width: 'auto', padding: '5px 8px', fontSize: 13 }} value="" onChange={e => { if (e.target.value) imprimir(e.target.value === 'folha'); }}>
               <option value="">🖨️ Imprimir…</option><option value="estoque">O estoque</option><option value="folha">Folha de contagem</option></select>
           </div>
-          {mexer && modo === 'contagem' && <ContagemPistola onde="loja" prods={prods} aoGravar={carregar} />}
+          {mexer && modo === 'contagem' && <ContagemPistola onde="loja" prods={prods} aoGravar={carregar} lenteDaVez={prodId} />}
           {carregando ? <div style={{ padding: 20 }}>Carregando…</div> : prod.tipo === 'vs'
             ? <>{tabelaVS('Esférico positivo (0,00 a +6,00)', faixa(0, 6))}{tabelaVS('Esférico negativo (−0,25 a −6,00)', faixa(-0.25, -6))}</>
             : tabelaMF()}

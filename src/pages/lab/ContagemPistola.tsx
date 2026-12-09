@@ -21,7 +21,7 @@ const partes = (k: string) => { const [pid, e, c, a, o] = k.split('|'); return {
 const desc = (tipo: string, x: { esf: number; cil: number; adicao: number; olho: string }) =>
   tipo === 'mf' ? `esf ${g(x.esf)} · ad ${g(x.adicao, false)} · ${x.olho}` : `esf ${g(x.esf)} · cil ${g(x.cil)}`;
 
-export function ContagemPistola({ onde, prods, aoGravar }: { onde: 'loja' | 'lab'; prods: P[]; aoGravar: () => void }) {
+export function ContagemPistola({ onde, prods, aoGravar, lenteDaVez }: { onde: 'loja' | 'lab'; prods: P[]; aoGravar: () => void; lenteDaVez?: string }) {
   const { tenantId } = useAuth();
   const chaveLocal = `contagem_pistola_${onde}_${tenantId}`;
   const tabela = onde === 'loja' ? 'lentes_grade' : 'lab_grade';
@@ -59,6 +59,16 @@ export function ContagemPistola({ onde, prods, aoGravar }: { onde: 'loja' | 'lab
     if (!l) { toast.error(`Não entendi o código "${t}". Bipe de novo ou conte essa lente clicando na casa da tabela.`); return; }
     const pid = familias[l.familia];
     if (pid) { somar(l, pid); return; }
+    // 09/12/2026: a mesma lente vem com códigos de família diferentes (Mf Foto Ar: 8312 e 8818). Código novo = é da lente
+    // que está escolhida na tela (conta-se uma lente por vez): guarda sem perguntar.
+    const daVez = lenteDaVez ? prod(lenteDaVez) : undefined;
+    if (daVez && daVez.tipo === l.tipo) {
+      setFamilias(m => ({ ...m, [l.familia]: daVez.product_id }));
+      supabase.from('lab_codigo_familia').upsert({ tenant_id: tenantId, familia: l.familia, product_id: daVez.product_id,
+        updated_at: new Date().toISOString() }, { onConflict: 'tenant_id,familia' }).then(({ error }: any) => {
+        if (error) toast.error('Não guardei a lente deste código para a próxima vez: ' + error.message); });
+      somar(l, daVez.product_id); return;
+    }
     const f = FAMILIAS[l.familia];
     const cand = prods.filter(p => p.tipo === l.tipo);
     const sug = f ? cand.find(p => { const s = new Set(p.nome.toLowerCase().split(/[^a-z0-9]+/));
@@ -167,7 +177,7 @@ export function ContagemPistola({ onde, prods, aoGravar }: { onde: 'loja' | 'lab
   return (
     <div className="card" style={{ padding: 14, marginBottom: 12, borderLeft: '4px solid #6366f1' }}>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-        <input ref={campo} className="form-input" autoFocus value={codigo} placeholder="🔫 Bipe os envelopes" disabled={!!codNovo}
+        <input ref={campo} className="form-input" autoFocus value={codigo} placeholder={`🔫 Bipe os envelopes${lenteDaVez && prod(lenteDaVez) ? ' da ' + prod(lenteDaVez)!.nome : ''}`} disabled={!!codNovo}
           onChange={e => setCodigo(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); bipar(codigo); setCodigo(''); } }}
           style={{ flex: '0 1 240px' }} title="Cada bipe soma 1 lente no grau do envelope" />
         <span style={{ fontSize: 14 }}><b>{total}</b> lentes bipadas</span>
