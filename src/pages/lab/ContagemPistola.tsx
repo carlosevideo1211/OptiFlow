@@ -108,7 +108,8 @@ export function ContagemPistola({ onde, prods, aoGravar }: { onde: 'loja' | 'lab
         }
       }
       const zeram = mudancas.filter(m => m.depois === 0 && m.antes > 0).length;
-      const resumo = lentes.map(l => `• ${l.nome}: ${l.lentes} lentes em ${l.graus} graus`).join('\n');
+      const pl = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
+      const resumo = lentes.map(l => `• ${l.nome}: ${pl(l.lentes, 'lente', 'lentes')} em ${pl(l.graus, 'grau', 'graus')}`).join('\n');
       if (!window.confirm(`Gravar a contagem ${onde === 'loja' ? 'da LOJA' : 'do LABORATÓRIO'}?\n\n${resumo}\n\n${mudancas.length} graus mudam de número`
         + (zeram ? `, e ${zeram} graus que tinham lente e não foram bipados vão para 0` : '') + '.')) { setGravando(false); return; }
       const agora = new Date().toISOString();
