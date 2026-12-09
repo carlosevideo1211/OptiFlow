@@ -11,6 +11,7 @@ import toast from 'react-hot-toast';
 import { toLocalDateStr } from './crediario/crediarioTypes';
 import { abrirDocumentoImprimivel, type CelulaExcel, type OpcoesExcel, type PlanilhaExcel } from '../utils/printDoc';
 import LaboratorioLentes from './LaboratorioLentes';
+import { ContagemPistola } from './lab/ContagemPistola';
 
 // Letra da coluna do Excel (0 -> A, 25 -> Z, 26 -> AA)
 const XLSX_COL = (c: number): string => (c >= 26 ? XLSX_COL(Math.floor(c / 26) - 1) : '') + String.fromCharCode(65 + (c % 26));
@@ -333,6 +334,7 @@ export default function LentesGradePage() {
             <select className="form-input" style={{ width: 'auto', padding: '5px 8px', fontSize: 13 }} value="" onChange={e => { if (e.target.value) imprimir(e.target.value === 'folha'); }}>
               <option value="">🖨️ Imprimir…</option><option value="estoque">O estoque</option><option value="folha">Folha de contagem</option></select>
           </div>
+          {mexer && modo === 'contagem' && <ContagemPistola onde="loja" prods={prods} aoGravar={carregar} />}
           {carregando ? <div style={{ padding: 20 }}>Carregando…</div> : prod.tipo === 'vs'
             ? <>{tabelaVS('Esférico positivo (0,00 a +6,00)', faixa(0, 6))}{tabelaVS('Esférico negativo (−0,25 a −6,00)', faixa(-0.25, -6))}</>
             : tabelaMF()}
