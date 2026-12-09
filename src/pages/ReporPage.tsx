@@ -71,6 +71,8 @@ function useLoja() {
       }
       const linhas: Linha[] = [];
       for (const x of m.values()) {
+        // multifocal vendido sem a adição ou sem o olho anotado não tem casa na grade: não entra no pedido
+        if (tp === 'mf' && (!x.adicao || !['R', 'L'].includes(x.olho)) && x.tem <= 0) continue;
         const pl = planoLoja({ tipo: tp, tem: x.tem, porMes: x.porMes });
         if (pl.classe === 'parado') { parados += Math.max(0, x.tem); valorParado += Math.max(0, x.tem) * (custo1.get(id) || 0); continue; }
         if (pl.comprar > 0) linhas.push({ grau: descGrau(tp, x),
@@ -104,6 +106,7 @@ function useLab(ligado: boolean) {
     const grupos: Grupo[] = prods.map(p => {
       const linhas: Linha[] = [];
       for (const g of base.graus.filter(x => x.product_id === p.product_id)) {
+        if (p.tipo === 'mf' && (!+g.adicao || !['R', 'L'].includes(g.olho)) && g.geral <= 0) continue;
         const pl = planoLab({ tipo: p.tipo, geral: g.geral, p30: g.p30, p90: g.p90, p180: g.p180, diasHist: base.diasHist, prazoDias });
         if (pl.comprar > 0) linhas.push({ grau: descGrau(p.tipo, g),
           info: `tem ${g.geral} · ${pl.classe === 'gira' ? `sai ${String(pl.media).replace('.', ',')}/mês · mín ${pl.minimo} · máx ${pl.maximo}` : 'sai às vezes'}`,
