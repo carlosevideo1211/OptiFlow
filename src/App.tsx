@@ -27,6 +27,8 @@ import ConfiguracaoPage from './pages/ConfiguracaoPage';
 import ImportacaoPage from './pages/ImportacaoPage';
 
 import NfePage from './pages/NfePage';
+import ReporPage from './pages/ReporPage';
+import SaudeLojaPage from './pages/SaudeLojaPage';
 import AdminPanelPage from './pages/admin/AdminPanelPage';
 import TrialsVencidosPage from './pages/admin/TrialsVencidosPage';
 import LixeiraPage from './pages/admin/LixeiraPage';
@@ -105,6 +107,8 @@ function AppRoutes() {
             <Route path="/configuracao" element={<ConfiguracaoPage />} />
             <Route path="/importacao"  element={<ImportacaoPage />} />
             <Route path="/nfe"          element={<NfePage />} />
+            <Route path="/repor"        element={<ReporPage />} />
+            <Route path="/saude"        element={<SaudeLojaPage />} />
             <Route path="*"             element={<Navigate to="/dashboard" />} />
           </Routes>
         </Shell>

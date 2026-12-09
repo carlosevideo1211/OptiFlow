@@ -174,6 +174,20 @@ export function calcularSaude(e: {
       tirou: ok ? r.retirada : null, emAndamento: r.mes === mes };
   });
 
+  // ── 7. Para a aba "Saúde da loja" (08/12/2026, pedido do Carlos) ──
+  // lucro do mês já descontando as contas fixas do mês que ainda não foram pagas (aluguel, funcionários...),
+  // para não parecer maior do que é; empréstimo e retirada não entram (igual ao lucro do Resultado)
+  const fixasFaltamMes = r2(e.fixas.filter(f => ativaNoMes(f, mes) && f.categoria !== EMPRESTIMO && f.categoria !== RETIRADA
+    && !pagasFixa.has(f.id + '|' + mes)).reduce((a, f) => a + n(f.valor), 0));
+  const lucroMes = { mes, lucroPago: r2(atual?.lucro || 0), fixasFaltam: fixasFaltamMes, lucro: r2((atual?.lucro || 0) - fixasFaltamMes) };
+  // contas a pagar em aberto (sem retirada) e parcelas de empréstimo que ainda nem viraram conta a pagar
+  const aPagar = r2(despPend.reduce((a, l) => a + n(l.amount), 0));
+  let emprestimosFuturos = 0;
+  for (const f of e.fixas.filter(f => f.ativo && f.categoria === EMPRESTIMO && f.fim && f.fim >= mes))
+    for (let m = mes > f.inicio ? mes : f.inicio; m <= f.fim!; m = somarMes(m, 1))
+      if (!pagasFixa.has(f.id + '|' + m) && !geradas.has(f.id + '|' + m)) emprestimosFuturos += n(f.valor);
+  const valor = { aPagar, emprestimosFuturos: r2(emprestimosFuturos), credBom: r2(aReceber - atrasado) };
+
   const pontos = [
     { chave: 'pagar', ...pagar }, { chave: 'retirada', ...retirada }, { chave: 'empatar', ...empatar },
     { chave: 'crediario', ...crediario }, { chave: 'dividas', ...dividas },
@@ -181,6 +195,6 @@ export function calcularSaude(e: {
   const geral = pior(...pontos.map(p => p.sinal));
   const quem = pontos.find(p => p.sinal === geral)!;
   return { geral, frase: geral === 'verde' ? 'A loja está saudável: contas cobertas, retirada dentro do que ela aguenta.' : quem.frase,
-    pagar, empatar, retirada, crediario, dividas, mesAMes, margemPct: Math.round(margem * 1000) / 10 };
+    pagar, empatar, retirada, crediario, dividas, mesAMes, lucroMes, valor, margemPct: Math.round(margem * 1000) / 10 };
 }
 export type Saude = ReturnType<typeof calcularSaude>;

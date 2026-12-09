@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Users, Eye, ClipboardList, ShoppingCart, Calendar,
   Package, Boxes, CreditCard, TrendingUp, BarChart3, FileText,
   BookUser, Settings, LogOut, Menu, X, Bell, Upload, ChevronRight, Receipt, MessageCircle
-, Glasses } from 'lucide-react';
+, Glasses, RefreshCw, HeartPulse } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import toast from 'react-hot-toast';
@@ -96,11 +96,15 @@ const GRUPOS_NOVOS: NavGrupo[] = [
     { to: '/estoque',  label: 'Estoque',         icon: Boxes,   sub: false, roles: [], requiresModule: 'otica' },
     { to: '/lentes',   label: 'Lentes por grau', icon: Glasses, sub: false, roles: [], requiresModule: 'otica' },
     { to: '/produtos', label: 'Cadastro de produtos', icon: Package, sub: false, roles: [], requiresModule: 'otica' },
+    // 4º comando (08/12/2026, pedido do Carlos): o que saiu e precisa repor
+    { to: '/repor',    label: 'Repor',           icon: RefreshCw, sub: false, roles: [], requiresModule: 'otica' },
   ]},
   { label: 'Financeiro', icon: TrendingUp, tabs: [
     { to: '/financeiro', label: 'Financeiro', icon: TrendingUp, sub: false, roles: ['master','Gerente'], requiresModule: 'otica' },
     { to: '/relatorios', label: 'Relatórios', icon: BarChart3,  sub: false, roles: ['master','Gerente'], requiresModule: 'otica' },
     { to: '/nfe',        label: 'NF-e',       icon: FileText,   sub: false, roles: ['master','Gerente'], requiresModule: 'otica' },
+    // 4º comando (08/12/2026, pedido do Carlos): deu lucro? quanto a loja vale? dá para pagar? (só o dono)
+    { to: '/saude',      label: 'Saúde da loja', icon: HeartPulse, sub: false, roles: ['master'], requiresModule: 'otica', soMaster: true },
   ]},
   { label: 'Mensagens', icon: MessageCircle, tabs: [
     { to: '/mensagens', label: 'Mensagens', icon: MessageCircle, sub: false, roles: [], requiresModule: 'whatsapp_meta' },

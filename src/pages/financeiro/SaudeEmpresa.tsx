@@ -56,7 +56,7 @@ export async function carregarSaude(tenantId: string, hoje: string, meses: numbe
     saldoLoja: sal('loja'), saldoLab: a.caixa_inicio ? sal('lab') : null });
 }
 
-export function SaudeEmpresa() {
+export function SaudeEmpresa({ aoMudar }: { aoMudar?: () => void } = {}) {
   const { tenantId } = useAuth();
   const hoje = toLocalDateStr();
   const [s, setS] = useState<Saude | null>(null);
@@ -78,7 +78,7 @@ export function SaudeEmpresa() {
     const { error } = await supabase.from('saldo_banco').upsert({ tenant_id: tenantId, conta: 'loja', valor: v, data: hoje, origem: 'digitado',
       updated_at: new Date().toISOString() }, { onConflict: 'tenant_id,conta' });
     if (error) { toast.error('Não salvou: ' + error.message); return; }
-    toast.success('Saldo salvo ✓'); setEditSaldo(null); setVersao(x => x + 1);
+    toast.success('Saldo salvo ✓'); setEditSaldo(null); setVersao(x => x + 1); aoMudar?.();
   };
 
   if (erro) return <div className="card" style={{ padding: 14, marginBottom: 12, color: '#ef4444' }}>❤️ Saúde da empresa: não consegui fazer a conta ({erro}).</div>;

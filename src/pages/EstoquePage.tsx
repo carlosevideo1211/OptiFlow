@@ -175,7 +175,7 @@ export default function EstoquePage() {
       <div style={{ display:'grid', gridTemplateColumns:'repeat(5,1fr)', gap:14, marginBottom:24 }}>
         {[
           { icon:<Package size={20}/>,      val: totalProd,           label:'Total Produtos',   color:'#6366f1' },
-          { icon:<DollarSign size={20}/>,   val: formatBRL(totalVal), label:'Valor em Estoque', color:'#22c55e' },
+          { icon:<DollarSign size={20}/>,   val: formatBRL(totalVal), label:'Valor de venda do estoque', color:'#22c55e' },
           { icon:<TrendingDown size={20}/>, val: formatBRL(totalCusto),label:'Custo Total',     color:'#06b6d4' },
           { icon:<AlertTriangle size={20}/>,val: criticos,             label:'Estoque Crítico', color:'#f59e0b' },
           { icon:<X size={20}/>,            val: zerados,             label:'Produtos Zerados', color:'#f87171' },
