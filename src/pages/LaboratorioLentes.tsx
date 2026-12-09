@@ -22,6 +22,7 @@ import { OticasTela } from './lab/OticasTela';
 import { FAMILIAS, lerCodigo, type Lido } from './lab/codigoBarras';
 import { ContagemPistola } from './lab/ContagemPistola';
 import { MovimentosUnico } from './lab/MovimentosUnico';
+import { vendasCastanhoComoEnvio } from './lab/estoqueUnico';
 
 interface LabProd { product_id: string; tipo: 'vs' | 'mf'; preco_par: number; nome: string; }
 interface Cel { esf: number; cil: number; adicao: number; olho: string; quantidade: number; }
@@ -537,9 +538,13 @@ function Relatorio({ prods }: { prods: LabProd[] }) {
   const [movs, setMovs] = useState<any[]>([]);
   const [movsAnt, setMovsAnt] = useState<any[]>([]);
   const [carregando, setCarregando] = useState(true);
-  const buscar = (m: string) => { const l = limitesMes(m);
-    return fetchAllRows<any>((rf, rt) => supabase.from('lab_mov').select('product_id, esf, cil, adicao, olho, delta, loja, valor_par')
-      .eq('tenant_id', tenantId).eq('motivo', 'envio').gte('created_at', l.de).lt('created_at', l.ate).range(rf, rt)); };
+  // estoque único ligado: a Castanho não tem mais envio; as vendas dela pelas OS entram aqui com o preço do par
+  const buscar = async (m: string) => { const l = limitesMes(m);
+    const [env, cast] = await Promise.all([
+      fetchAllRows<any>((rf, rt) => supabase.from('lab_mov').select('product_id, esf, cil, adicao, olho, delta, loja, valor_par')
+        .eq('tenant_id', tenantId).eq('motivo', 'envio').gte('created_at', l.de).lt('created_at', l.ate).range(rf, rt)),
+      vendasCastanhoComoEnvio(tenantId!, l.de, l.ate)]);
+    return [...env, ...cast]; };
   useEffect(() => { if (!tenantId) return; (async () => {
     setCarregando(true); const [a, b] = await Promise.all([buscar(mes), buscar(mesAnterior(mes))]); setMovs(a); setMovsAnt(b); setCarregando(false);
   })(); }, [mes, tenantId]);  // eslint-disable-line react-hooks/exhaustive-deps
