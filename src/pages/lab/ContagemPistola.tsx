@@ -57,18 +57,20 @@ export function ContagemPistola({ onde, prods, aoGravar, lenteDaVez }: { onde: '
     const t = texto.trim(); if (!t) return;
     const l = lerCodigo(t);
     if (!l) { toast.error(`Não entendi o código "${t}". Bipe de novo ou conte essa lente clicando na casa da tabela.`); return; }
-    const pid = familias[l.familia];
-    if (pid) { somar(l, pid); return; }
-    // 09/12/2026: a mesma lente vem com códigos de família diferentes (Mf Foto Ar: 8312 e 8818). Código novo = é da lente
-    // que está escolhida na tela (conta-se uma lente por vez): guarda sem perguntar.
+    // 10/12/2026: a lente escolhida na tela SEMPRE vale (o código da família não diz a lente com certeza: o 8818 tinha
+    // ficado guardado como Mf Foto Blu e os envelopes da Mf Foto Ar foram parar lá). Conta-se uma lente por vez.
     const daVez = lenteDaVez ? prod(lenteDaVez) : undefined;
     if (daVez && daVez.tipo === l.tipo) {
-      setFamilias(m => ({ ...m, [l.familia]: daVez.product_id }));
-      supabase.from('lab_codigo_familia').upsert({ tenant_id: tenantId, familia: l.familia, product_id: daVez.product_id,
-        updated_at: new Date().toISOString() }, { onConflict: 'tenant_id,familia' }).then(({ error }: any) => {
-        if (error) toast.error('Não guardei a lente deste código para a próxima vez: ' + error.message); });
+      if (!familias[l.familia]) {
+        setFamilias(m => ({ ...m, [l.familia]: daVez.product_id }));
+        supabase.from('lab_codigo_familia').upsert({ tenant_id: tenantId, familia: l.familia, product_id: daVez.product_id,
+          updated_at: new Date().toISOString() }, { onConflict: 'tenant_id,familia' }).then(({ error }: any) => {
+          if (error) toast.error('Não guardei a lente deste código para a próxima vez: ' + error.message); });
+      }
       somar(l, daVez.product_id); return;
     }
+    const pid = familias[l.familia];
+    if (pid) { somar(l, pid); return; }
     const f = FAMILIAS[l.familia];
     const cand = prods.filter(p => p.tipo === l.tipo);
     const sug = f ? cand.find(p => { const s = new Set(p.nome.toLowerCase().split(/[^a-z0-9]+/));
