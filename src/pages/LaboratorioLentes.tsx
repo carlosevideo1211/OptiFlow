@@ -356,7 +356,7 @@ export default function LaboratorioLentes({ unico = false }: { unico?: boolean }
             <input type="file" accept="image/*" multiple hidden disabled={!!lendo} onChange={e => { lerFotos(e.target.files); e.target.value = ''; }} />
           </label>
           <input ref={campoCodigo} className="form-input" autoFocus value={codigo} placeholder="🔫 Bipe o código do envelope" disabled={!!codNovo}
-            onChange={e => setCodigo(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); bipar(codigo); setCodigo(''); } }}
+            onChange={e => setCodigo(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' || (e.ctrlKey && ['j', 'm'].includes(e.key.toLowerCase()))) { e.preventDefault(); bipar(codigo); setCodigo(''); } }}
             style={{ flex: '0 1 240px' }} title="Com a pistola: cada bipe põe 1 lente no envio" />
           <span style={{ fontSize: 13, color: 'var(--text-muted)', flex: 1 }}>{lendo || 'Bipe ou tire a foto dos envelopes. Você confere, escolhe para quem e confirma.'}</span>
           {!unico && <button className="btn btn-secondary" onClick={reporCastanho} title="Coloca no envio as lentes que a Castanho vendeu nas OS desde o último envio">🔁 Repor a Castanho</button>}

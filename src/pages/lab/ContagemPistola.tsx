@@ -91,16 +91,21 @@ export function ContagemPistola({ onde, prods, aoGravar, lenteDaVez }: { onde: '
   useEffect(() => {
     let buf = '';
     const tecla = (e: KeyboardEvent) => {
-      if (codNovoRef.current || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (codNovoRef.current) return;
+      // 10/12/2026: a pistola do laboratório termina o código com Ctrl+J (no Chrome abria "Transferências"). Ctrl+J e
+      // Ctrl+M valem como Enter.
+      const ctrlFim = e.ctrlKey && ['j', 'm'].includes(e.key.toLowerCase());
+      if (!ctrlFim && (e.ctrlKey || e.altKey || e.metaKey)) return;
+      const fim = ctrlFim || e.key === 'Enter' || e.key === 'Tab';
       const alvo = e.target as HTMLElement | null;
       const noCampo = alvo === campo.current;
       const emOutroCampo = !noCampo && !!alvo && (['INPUT', 'TEXTAREA', 'SELECT'].includes(alvo.tagName) && (alvo as HTMLInputElement).type !== 'checkbox' || alvo.isContentEditable);
-      if (emOutroCampo) return;
+      if (emOutroCampo) { if (ctrlFim) e.preventDefault(); return; }
       if (noCampo) {
-        if (e.key === 'Tab') { e.preventDefault(); const v = campo.current?.value || ''; biparRef.current(v); setCodigo(''); }
+        if (fim && e.key !== 'Enter') { e.preventDefault(); e.stopPropagation(); const v = campo.current?.value || ''; biparRef.current(v); setCodigo(''); }
         return;
       }
-      if (e.key === 'Enter' || e.key === 'Tab') {
+      if (fim) {
         e.preventDefault(); e.stopPropagation();
         if (buf) { biparRef.current(buf); buf = ''; }
         campo.current?.focus();
