@@ -28,7 +28,7 @@ const thG = { border: '1px solid var(--border)', padding: '4px 6px', fontSize: 1
 
 type LinhaCompra = Grau & { comprar: number };
 /** A lista de compra de uma lente na grade: em cada casa, quanto comprar (vazia = não precisa). */
-function GradeCompra({ tipo, itens }: { tipo: string; itens: LinhaCompra[] }) {
+export function GradeCompra({ tipo, itens }: { tipo: string; itens: LinhaCompra[] }) {
   const k = (e: number, c: number, a: number, o: string) => `${e.toFixed(2)}|${c.toFixed(2)}|${a.toFixed(2)}|${o}`;
   const m = new Map(itens.map(i => [k(+i.esf, +i.cil, +i.adicao, i.olho || ''), i]));
   const cel = (e: number, c: number, a: number, o: string) => { const i = m.get(k(e, c, a, o));

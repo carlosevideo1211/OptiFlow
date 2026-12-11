@@ -55,3 +55,24 @@ export function planoLab(e: { tipo: string; geral: number; p30: number; p90: num
   const classe: Classe = e.p90 >= 3 ? 'gira' : e.p180 > 0 ? 'as_vezes' : 'parado';
   return montar(classe, e.tipo, e.geral, media, e.prazoDias, e.geral < 0, true);
 }
+
+// ---- Regra nova da compra do laboratório (11/12/2026, Carlos: "Pode fazer a nova regra") ----
+// Em cada casa da grade: PRECISA TER = mínimo da lente + o que vende até a próxima compra chegar; COMPRAR = precisa − tem.
+//  - o mínimo é o piso (casa zerada ou abaixo do mínimo sempre entra na compra; grau fora da grade não tem mínimo);
+//  - acima dele manda a venda: com menos de 90 dias de histórico, o que vendeu no último mês (sem esticar);
+//    depois, a média do mês (o mês recente pesa 2, o trimestre 1) vezes os dias até a compra chegar (mês + entrega);
+//  - casa com lente e sem venda não compra; VS em par.
+export type PlanoUnico = { minimo: number; vende: number; precisa: number; comprar: number };
+export function planoUnico(e: { tipo: string; tem: number; p30: number; p90: number; diasHist: number; minimo: number;
+  cobrirDias: number }): PlanoUnico {
+  let vende: number;
+  if ((e.diasHist || 0) < 90) vende = e.p30;
+  else {
+    const media = (2 * e.p30 + e.p90 / 3) / 3;
+    vende = e.p90 > 0 || e.p30 > 0 ? Math.ceil(media * e.cobrirDias / 30 - 1e-9) : 0;
+  }
+  const precisa = e.minimo + vende;
+  let comprar = Math.max(0, precisa - Math.max(0, e.tem));
+  comprar = par(e.tipo, comprar);
+  return { minimo: e.minimo, vende, precisa, comprar };
+}

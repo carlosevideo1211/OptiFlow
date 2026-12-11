@@ -1,7 +1,8 @@
 // 🔄 Repor — 4º comando do Estoque (08/12/2026, pedido do Carlos: as telas de hoje ficam como estão; "trabalhar só com
 // reposição e não com estoque fixo"). Uma lista só do que saiu e precisa voltar, com o pedido pronto para imprimir.
 //  - Loja, produtos sem grade: abaixo do mínimo cadastrado → comprar até o mínimo.
-//  - Lentes (loja e laboratório): reposição inteligente (./lab/reposicao.ts, 08/12/2026): cada grau "gira", "vende às
+//  - Lentes do laboratório (11/12/2026): mínimo da lente + o que vendeu − o que tem, por casa, na grade (reposicao.planoUnico).
+//  - Lentes da loja: reposição inteligente (./lab/reposicao.ts, 08/12/2026): cada grau "gira", "vende às
 //    vezes" ou está "parado" pelo que vendeu mês a mês; quem gira tem mínimo e máximo; chegou no mínimo, pede até o máximo.
 //  - Parado: lentes da loja com estoque e nenhuma venda em 6 meses (não comprar mais).
 //  - Estoque único ligado (08/12/2026): uma lista só — as lentes pelo estoque único (laboratório) e os outros produtos.
@@ -12,9 +13,9 @@ import { supabase } from '../lib/supabase';
 import { fetchAllRows } from '../lib/fetchAll';
 import { abrirDocumentoImprimivel } from '../utils/printDoc';
 import { toLocalDateStr } from './crediario/crediarioTypes';
-import { useBaseLab } from './lab/CompraGrandeTelas';
-import { type Prod } from './lab/compraGrande';
-import { LOJA_PRAZO_DIAS, planoLab, planoLoja } from './lab/reposicao';
+import { GradeCompra, useBaseLab } from './lab/CompraGrandeTelas';
+import { type Grau, type Prod, casasDaGrade, chaveGrau } from './lab/compraGrande';
+import { LOJA_PRAZO_DIAS, planoLoja, planoUnico } from './lab/reposicao';
 import { useEstoqueUnico } from './lab/estoqueUnico';
 
 const MESES = 6;
@@ -26,7 +27,7 @@ const chave = (e: number, c: number, a: number, o: string) => `${(+e).toFixed(2)
 const VERMELHO = '#ef4444';
 
 type Linha = { grau: string; info: string; comprar: number };
-type Grupo = { id: string; nome: string; comprar: number; info?: string; linhas: Linha[] };
+type Grupo = { id: string; nome: string; comprar: number; info?: string; linhas: Linha[]; grade?: { tipo: string; itens: (Grau & { comprar: number })[] } };
 
 function periodo6() {
   const hoje = toLocalDateStr();
@@ -107,20 +108,29 @@ function useLab(ligado: boolean) {
   const { base } = useBaseLab(prods);
   return useMemo(() => {
     if (!base) return null;
-    const prazoDias = base.ajustes.entrega_dias + base.ajustes.reserva_dias;
+    // regra nova (11/12/2026): em cada casa, precisa ter = mínimo da lente + o que vende até a compra chegar (mês + entrega)
+    const cobrirDias = 30 + base.ajustes.entrega_dias;
+    const minimo = base.minimo || { vs: 2, mf: 1 };
     let parados = 0, valorParado = 0;
     const grupos: Grupo[] = prods.map(p => {
-      const linhas: Linha[] = [];
-      for (const g of base.graus.filter(x => x.product_id === p.product_id)) {
-        if (p.tipo === 'mf' && (!+g.adicao || !['R', 'L'].includes(g.olho)) && g.geral <= 0) continue;
-        const pl = planoLab({ tipo: p.tipo, geral: g.geral, p30: g.p30, p90: g.p90, p180: g.p180, diasHist: base.diasHist, prazoDias });
-        if (pl.classe === 'parado') { parados += Math.max(0, g.geral); valorParado += Math.max(0, g.geral) * (custo.get(p.product_id) || 0); continue; }
-        if (pl.comprar > 0) linhas.push({ grau: descGrau(p.tipo, g),
-          info: `tem ${g.geral} · ${pl.classe === 'gira' ? `sai ${String(pl.media).replace('.', ',')}/mês · mín ${pl.minimo} · máx ${pl.maximo}` : 'sai às vezes'}`,
-          comprar: pl.comprar });
+      const naGrade = new Set(casasDaGrade(p.tipo).map(c => chaveGrau({ product_id: p.product_id, ...c })));
+      const graus = base.graus.filter(x => x.product_id === p.product_id);
+      const tem = new Set(graus.map(chaveGrau));
+      for (const c of casasDaGrade(p.tipo)) { const g = { product_id: p.product_id, ...c, loja: 0, casa: 0, geral: 0, p30: 0, p90: 0, p180: 0, p365: 0 };
+        if (!tem.has(chaveGrau(g))) graus.push(g); }
+      const linhas: Linha[] = [], itens: (Grau & { comprar: number })[] = [];
+      for (const g of graus) {
+        if (p.tipo === 'mf' && (!+g.adicao || !['R', 'L'].includes(g.olho))) continue;   // sem olho/adição não dá para comprar
+        if (g.geral > 0 && !g.p180) { parados += g.geral; valorParado += g.geral * (custo.get(p.product_id) || 0); }
+        const pl = planoUnico({ tipo: p.tipo, tem: g.geral, p30: g.p30, p90: g.p90, diasHist: base.diasHist, cobrirDias,
+          minimo: naGrade.has(chaveGrau(g)) ? (p.tipo === 'mf' ? Number(minimo.mf || 0) : Number(minimo.vs || 0)) : 0 });
+        if (pl.comprar > 0) {
+          itens.push({ ...g, comprar: pl.comprar });
+          linhas.push({ grau: descGrau(p.tipo, g), info: `tem ${Math.max(0, g.geral)} · mínimo ${pl.minimo}${pl.vende ? ` · vendeu ${pl.vende}` : ''}`, comprar: pl.comprar });
+        }
       }
       linhas.sort((a, b) => a.grau.localeCompare(b.grau, 'pt-BR', { numeric: true }));
-      return { id: p.product_id, nome: p.nome, comprar: linhas.reduce((a, l) => a + l.comprar, 0), linhas };
+      return { id: p.product_id, nome: p.nome, comprar: linhas.reduce((a, l) => a + l.comprar, 0), linhas, grade: { tipo: p.tipo, itens } };
     }).filter(g => g.linhas.length).sort((a, b) => a.nome.localeCompare(b.nome));
     return { grupos, previa: base.diasHist < 90, pedido: base.ajustes.data_pedido, parados, valorParado };
   }, [base, prods, custo]);
@@ -199,7 +209,10 @@ export default function ReporPage() {
             <span style={{ whiteSpace: 'nowrap' }}>{gr.info && <span style={{ color: 'var(--text-muted)' }}>{gr.info} · </span>}<b>comprar {gr.comprar}</b>
               {gr.linhas.length > 0 && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}> {aberto === gr.id ? '▲' : 'ver ▼'}</span>}</span>
           </div>
-          {aberto === gr.id && <div style={{ padding: '0 0 8px 14px', maxHeight: 420, overflowY: 'auto' }}>
+          {aberto === gr.id && gr.grade && <div style={{ padding: '0 0 12px' }}>
+            <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 6 }}>Em cada casa, quanto comprar (mínimo da lente + o que vendeu − o que tem)</div>
+            <GradeCompra tipo={gr.grade.tipo} itens={gr.grade.itens as any} /></div>}
+          {aberto === gr.id && !gr.grade && <div style={{ padding: '0 0 8px 14px', maxHeight: 420, overflowY: 'auto' }}>
             {gr.linhas.map((l, i) => <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '5px 0', borderTop: '1px solid var(--border)', fontSize: 13 }}>
               <span style={{ fontFamily: 'monospace' }}>{l.grau}</span>
               <span style={{ whiteSpace: 'nowrap' }}><span style={{ color: 'var(--text-muted)' }}>{l.info} · </span><b>comprar {l.comprar}</b></span></div>)}
