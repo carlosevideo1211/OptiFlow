@@ -52,4 +52,14 @@ assert.equal(p.previa, true); assert.equal(p.janela, 40);
 assert.equal(p.itens.find((i) => i.product_id === "vs").comprar, 14);   // ceil(5*120/40)=15 - 2 = 13 -> par 14
 // 1 mês para cobrir
 assert.equal(listaCompra(graus, prods, aj, 97, 1).cobrir, 60);
+// com o mínimo da prateleira (10/12/2026): todo grau da grade fica com pelo menos o mínimo, mesmo sem venda e sem linha no banco
+const mn = listaCompra(graus, prods, aj, 97, undefined, { vs: 2, mf: 1 });
+const de = (id, esf, ad = 0, olho = "") => mn.itens.find((i) => i.product_id === id && i.esf === esf && i.cil === 0 && i.adicao === ad && i.olho === olho);
+assert.equal(de("br", 1, 2, "R"), undefined);                 // tem 8: não compra
+assert.equal(de("br", 1, 2, "L").comprar, 1);                  // MF sem linha: 1 (o mínimo)
+assert.equal(de("vs", -1).comprar, 6);                         // a venda pede mais que o mínimo: igual a antes
+assert.equal(de("vs", 3).comprar, 2);                          // VS sem linha: 2 (o mínimo)
+assert.equal(de("vs", -2), undefined);                         // tem 11
+assert.equal(mn.porProduto.find((p) => p.product_id === "br").pecas, 233);   // 234 casas MF menos a que tem 8
+assert.equal(mn.itens.some((i) => i.product_id === "vs" && i.esf === 7), false);  // fora da grade não entra pelo mínimo
 console.log("teste-compra-grande: OK");

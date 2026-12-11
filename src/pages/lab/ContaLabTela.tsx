@@ -83,7 +83,7 @@ export function ContaLab({ prods }: { prods: Prod[] }) {
     } catch (e: any) { setErro(String(e?.message || e)); }
   })(); }, [tenantId, versao]);
 
-  const custoCompra = useMemo(() => base ? listaCompra(base.graus, prods, base.ajustes, base.diasHist).custo : null, [base, prods]);
+  const custoCompra = useMemo(() => base ? listaCompra(base.graus, prods, base.ajustes, base.diasHist, undefined, base.minimo).custo : null, [base, prods]);
   const r = useMemo(() => dados?.inicio ? resumoConta({ inicio: dados.inicio, hoje: toLocalDateStr(), itens: dados.itens,
     movs: dados.movs, envios: dados.envios, custoCompra }) : null, [dados, custoCompra]);
 

@@ -24,7 +24,6 @@ const tdN = { textAlign: 'right' as const, padding: '6px 4px' };
 const CILS = [0, -0.25, -0.5, -0.75, -1, -1.25, -1.5, -1.75, -2];
 const ADDS = [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3];
 const faixa = (de: number, ate: number) => { const r: number[] = []; const p = de <= ate ? 0.25 : -0.25; for (let v = de; p > 0 ? v <= ate + 1e-9 : v >= ate - 1e-9; v += p) r.push(Math.round(v * 100) / 100); return r; };
-const unir = (a: number[], b: number[]) => [...new Set([...a, ...b].map(v => Math.round(v * 100) / 100))];
 const thG = { border: '1px solid var(--border)', padding: '4px 6px', fontSize: 11.5, background: 'var(--bg-input)', whiteSpace: 'nowrap' } as const;
 
 type LinhaCompra = Grau & { comprar: number };
@@ -36,25 +35,29 @@ function GradeCompra({ tipo, itens }: { tipo: string; itens: LinhaCompra[] }) {
     return <td key={o + a + c} title={i ? `${descGrau(tipo, i)}
 Comprar ${i.comprar} · tem ${i.geral} · saiu ${i.p90}` : ''}
       style={{ border: '1px solid var(--border)', textAlign: 'center', padding: '4px 2px', minWidth: 34, fontWeight: 800 }}>{i ? i.comprar : ''}</td>; };
+  // 10/12/2026 (Carlos): a grade é sempre a mesma do estoque (MF 0,00 a +3,00 x adição 1,00 a 3,00; VS positivo e negativo
+  // até cil -2,00). O que sai fora dela (sem olho/adição ou grau maior) vai numa linha embaixo, para não sumir da compra.
+  const linhaFora = (t: string, ls: LinhaCompra[]) => ls.length > 0 && <div style={{ fontSize: 12.5, marginTop: 6 }}>{t}: comprar <b>{ls.reduce((a, i) => a + i.comprar, 0)}</b> lentes
+    ({ls.map(i => `${descGrau(tipo, i).replace(/ · $/, '')}: ${i.comprar}`).join('; ')})</div>;
   if (tipo === 'mf') {
-    // venda sem o grau completo (sem olho ou sem adição) não cabe numa casa: vai numa linha embaixo
+    const esfs = faixa(0, 3);
     const semGrau = itens.filter(i => !['R', 'L'].includes(i.olho || '') || !+i.adicao);
-    const naGrade = itens.filter(i => !semGrau.includes(i));
-    const esfs = unir(faixa(0, 3), naGrade.map(i => +i.esf)).sort((a, b) => a - b);
-    const adds = unir(ADDS, naGrade.map(i => +i.adicao)).sort((a, b) => a - b);
+    const fora = itens.filter(i => !semGrau.includes(i) && (+i.cil !== 0 || !esfs.includes(+i.esf) || !ADDS.includes(+i.adicao)));
     return <div style={{ overflowX: 'auto' }}>
-      {semGrau.length > 0 && <div style={{ fontSize: 12.5, marginBottom: 6 }}>Vendas sem o grau anotado: comprar <b>{semGrau.reduce((a, i) => a + i.comprar, 0)}</b> lentes
-        ({semGrau.map(i => descGrau(tipo, i).replace(/ · $/, '')).join('; ')})</div>}
-      {naGrade.length > 0 && <table style={{ borderCollapse: 'collapse', fontSize: 12.5 }}>
-      <thead><tr><th style={thG} rowSpan={2}>ESF</th>{adds.map(a => <th key={a} style={thG} colSpan={2}>Adição {g2(a, false)}</th>)}</tr>
-        <tr>{adds.map(a => ['R', 'L'].map(o => <th key={a + o} style={thG}>{o}</th>))}</tr></thead>
-      <tbody>{esfs.map(e => <tr key={e}><th style={thG}>{g2(e)}</th>{adds.map(a => ['R', 'L'].map(o => cel(e, 0, a, o)))}</tr>)}</tbody></table>}</div>;
+      <table style={{ borderCollapse: 'collapse', fontSize: 12.5 }}>
+      <thead><tr><th style={thG} rowSpan={2}>ESF</th>{ADDS.map(a => <th key={a} style={thG} colSpan={2}>Adição {g2(a, false)}</th>)}</tr>
+        <tr>{ADDS.map(a => ['R', 'L'].map(o => <th key={a + o} style={thG}>{o}</th>))}</tr></thead>
+      <tbody>{esfs.map(e => <tr key={e}><th style={thG}>{g2(e)}</th>{ADDS.map(a => ['R', 'L'].map(o => cel(e, 0, a, o)))}</tr>)}</tbody></table>
+      {linhaFora('Vendas sem o grau anotado', semGrau)}{linhaFora('Fora da grade', fora)}</div>;
   }
-  const esfs = [...new Set(itens.map(i => +i.esf))].sort((a, b) => (a < 0 ? 1 : 0) - (b < 0 ? 1 : 0) || Math.abs(a) - Math.abs(b));
-  const cils = unir(CILS, itens.map(i => +i.cil)).sort((a, b) => b - a);
-  return <div style={{ overflowX: 'auto' }}><table style={{ borderCollapse: 'collapse', fontSize: 12.5 }}>
-    <thead><tr><th style={thG}>ESF \ CIL</th>{cils.map(c => <th key={c} style={thG}>{g2(c)}</th>)}</tr></thead>
-    <tbody>{esfs.map(e => <tr key={e}><th style={thG}>{g2(e)}</th>{cils.map(c => cel(e, c, 0, ''))}</tr>)}</tbody></table></div>;
+  const pos = faixa(0, 6), neg = faixa(-0.25, -6);
+  const fora = itens.filter(i => !CILS.includes(+i.cil) || ![...pos, ...neg].includes(+i.esf));
+  const tab = (t: string, esfs: number[]) => <div style={{ marginBottom: 12 }}><div style={{ fontWeight: 700, margin: '6px 0' }}>{t}</div>
+    <table style={{ borderCollapse: 'collapse', fontSize: 12.5 }}>
+    <thead><tr><th style={thG}>ESF \ CIL</th>{CILS.map(c => <th key={c} style={thG}>{g2(c)}</th>)}</tr></thead>
+    <tbody>{esfs.map(e => <tr key={e}><th style={thG}>{g2(e)}</th>{CILS.map(c => cel(e, c, 0, ''))}</tr>)}</tbody></table></div>;
+  return <div style={{ overflowX: 'auto' }}>{tab('Esférico positivo (0,00 a +6,00)', pos)}{tab('Esférico negativo (−0,25 a −6,00)', neg)}
+    {linhaFora('Fora da grade', fora)}</div>;
 }
 
 type Base = { graus: Grau[]; ajustes: Ajustes; desde: string | null; diasHist: number; minimo: { vs: number; mf: number } | null;
@@ -102,7 +105,7 @@ export function ListaCompraGrande({ prods }: { prods: Prod[] }) {
   const [lente, setLente] = useState<string | null>(null);
   const nome = (id: string) => prods.find(p => p.product_id === id)?.nome || '?';
   const tipo = (id: string) => prods.find(p => p.product_id === id)?.tipo || 'vs';
-  const c = useMemo(() => base && listaCompra(base.graus, prods, base.ajustes, base.diasHist, meses ?? base.ajustes.cobrir_meses), [base, meses, prods]);
+  const c = useMemo(() => base && listaCompra(base.graus, prods, base.ajustes, base.diasHist, meses ?? base.ajustes.cobrir_meses, base.minimo), [base, meses, prods]);
   if (!base || !c) return <div style={{ padding: 20 }}>Carregando…</div>;
   const m = meses ?? base.ajustes.cobrir_meses;
   const ordenar = <T extends Grau>(ls: T[]) => [...ls].sort((x, y) => nome(x.product_id).localeCompare(nome(y.product_id)) || x.esf - y.esf || x.adicao - y.adicao || x.cil - y.cil || x.olho.localeCompare(y.olho));
@@ -112,7 +115,7 @@ export function ListaCompraGrande({ prods }: { prods: Prod[] }) {
   const faltam = ped ? Math.round((Date.parse(ped + 'T12:00:00') - Date.parse(hoje + 'T12:00:00')) / 864e5) : null;
   const completa = base.desde ? toLocalDateStr(new Date(Date.parse(base.desde) + 89 * 864e5)) : '';
   const comprando = c.porProduto.filter(p => p.pecas);
-  const explica = `O que sai em ${c.cobrir} dias (${m} ${m > 1 ? 'meses' : 'mês'} + ${base.ajustes.entrega_dias} de entrega + ${base.ajustes.reserva_dias} de reserva), pelo que saiu nos últimos ${c.janela} dias (vendas da Castanho, Solar e comprado fora), menos o que tem em casa e na loja. VS em par. Lente que nunca saiu fica fora.`;
+  const explica = `O que sai em ${c.cobrir} dias (${m} ${m > 1 ? 'meses' : 'mês'} + ${base.ajustes.entrega_dias} de entrega + ${base.ajustes.reserva_dias} de reserva), pelo que saiu nos últimos ${c.janela} dias (vendas da Castanho, Solar e comprado fora), menos o que tem em casa e na loja. VS em par. Todo grau da grade fica com pelo menos o mínimo da prateleira${base.minimo ? ` (VS ${base.minimo.vs}, MF ${base.minimo.mf} por lado)` : ''}.`;
 
   const imprimir = () => {
     const html = `<h2>Compra grande — lista de compra</h2><div class="muted">${dataBR(hoje)}${ped ? ` · pedido em ${dataBR(ped)}` : ''}${c.previa ? ` · PRÉVIA (só ${base.diasHist} dias de histórico)` : ''}</div>
@@ -136,16 +139,17 @@ export function ListaCompraGrande({ prods }: { prods: Prod[] }) {
           <option value={1}>1 mês</option><option value={2}>2 meses</option><option value={3}>3 meses</option></select></label>
         <button className="btn btn-secondary" onClick={imprimir} disabled={!c.itens.length} title="Lista para o fornecedor (lente e grau)">🖨️ Imprimir / Excel</button>
       </div>
-      {!comprando.length ? <div className="card" style={{ padding: 14, marginBottom: 12, color: 'var(--text-muted)' }}>Nada para comprar: o estoque cobre o que está saindo.</div> : (() => {
-        const sel = comprando.find(p => p.product_id === lente) || comprando[0];
+      {!c.porProduto.length ? null : (() => {
+        // 10/12/2026 (Carlos): todas as lentes aparecem, mesmo as que não precisam de compra
+        const sel = c.porProduto.find(p => p.product_id === lente) || comprando[0] || c.porProduto[0];
         return <>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-            {comprando.map(p => <button key={p.product_id} className={p.product_id === sel.product_id ? 'btn btn-primary' : 'btn btn-secondary'} onClick={() => setLente(p.product_id)}>
+            {c.porProduto.map(p => <button key={p.product_id} className={p.product_id === sel.product_id ? 'btn btn-primary' : 'btn btn-secondary'} onClick={() => setLente(p.product_id)}>
               {p.nome} <span style={{ opacity: .75, fontWeight: 400 }}>· {p.pecas}</span></button>)}
           </div>
           <div className="card" style={{ padding: 14, marginBottom: 12 }}>
             <div style={{ fontSize: 13, marginBottom: 8 }}><b>{sel.nome}</b>: comprar {sel.pecas} lentes{sel.temPreco && sel.custo ? ` · ${R$(sel.custo)}` : ''}
-              <span style={{ color: 'var(--text-muted)' }}> · em cada casa, quanto comprar</span></div>
+              <span style={{ color: 'var(--text-muted)' }}> · {sel.pecas ? 'em cada casa, quanto comprar' : 'nada para comprar: o estoque cobre o que está saindo'}</span></div>
             <GradeCompra tipo={sel.tipo} itens={c.itens.filter(i => i.product_id === sel.product_id) as LinhaCompra[]} />
           </div>
         </>; })()}

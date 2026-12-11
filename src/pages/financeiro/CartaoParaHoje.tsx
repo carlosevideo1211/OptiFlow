@@ -70,7 +70,7 @@ function Cartao() {
     setDados({ lancs: lancs.map(l => ({ ...l, amount: Number(l.amount) })), lab, viagem, pedido: pertoDaCompra ? pedido : null });
   })(); }, [tenantId, hoje]);
 
-  const custoCompra = useMemo(() => base && prods.length ? listaCompra(base.graus, prods, base.ajustes, base.diasHist).custo : null, [base, prods]);
+  const custoCompra = useMemo(() => base && prods.length ? listaCompra(base.graus, prods, base.ajustes, base.diasHist, undefined, base.minimo).custo : null, [base, prods]);
   const avisos: Aviso[] = useMemo(() => dados ? montarAvisos({ hoje, lancs: dados.lancs, lab: dados.lab, viagem: dados.viagem,
     compra: dados.pedido ? { dataPedido: dados.pedido, custo: custoCompra, saldo: dados.lab?.saldo || 0 } : null }) : [], [dados, custoCompra, hoje]);
 

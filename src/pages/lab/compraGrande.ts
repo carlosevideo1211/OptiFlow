@@ -5,7 +5,8 @@
 //    + o que o laboratório mandou para as óticas (lab_mov 'envio', loja diferente de 'castanho'). Envio para a Castanho não conta (é só
 //    mudança de lugar: a venda da Castanho é que conta);
 //  - comprar = o que sai em (meses x 30 + entrega + reserva) dias pelo ritmo dos últimos 90 dias - o que tem;
-//    VS por par (peça avulsa custa metade), MF por lado; lente que nunca saiu fica fora da compra;
+//    VS por par (peça avulsa custa metade), MF por lado; lente que nunca saiu fica fora da compra, MAS (10/12/2026) todo grau da
+//    grade fica com pelo menos o mínimo da prateleira (lentes_viagem.minimo_vs / minimo_mf);
 //  - com menos de 90 dias de histórico a lista é PRÉVIA (Carlos, 03/12/2026: "Aparece como prévia");
 //  - custo = peças x metade do preço de compra do par (Ajustes da loja: o "custo real" do Carlos).
 // Lógica pura (sem React nem Supabase) para testar: scripts/teste-compra-grande.mjs.
@@ -105,7 +106,20 @@ export function avisos(graus: Grau[], aj: Ajustes, diasHist: number) {
 export type ItemCompra = Grau & { comprar: number; custo: number };
 
 /** Lista da compra grande. */
-export function listaCompra(graus: Grau[], prods: Prod[], aj: Ajustes, diasHist: number, meses = aj.cobrir_meses) {
+// 10/12/2026 (Carlos): "a sugestão de compras tem que seguir a menor quantidade": com o mínimo da prateleira, todo grau da grade
+// (mesmo sem linha no banco e mesmo sem venda) fica com pelo menos o mínimo (VS por grau, MF por lado).
+const CILS_G = [0, -0.25, -0.5, -0.75, -1, -1.25, -1.5, -1.75, -2];
+const ADDS_G = [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3];
+const faixaG = (de: number, ate: number) => { const r: number[] = []; const p = de <= ate ? 0.25 : -0.25;
+  for (let v = de; p > 0 ? v <= ate + 1e-9 : v >= ate - 1e-9; v += p) r.push(Math.round(v * 100) / 100); return r; };
+/** Os graus da grade padrão de uma lente (os mesmos da tela do estoque). */
+export function casasDaGrade(tipo: string): { esf: number; cil: number; adicao: number; olho: string }[] {
+  if (tipo === 'mf') return faixaG(0, 3).flatMap((esf) => ADDS_G.flatMap((adicao) => ['R', 'L'].map((olho) => ({ esf, cil: 0, adicao, olho }))));
+  return [...faixaG(0, 6), ...faixaG(-0.25, -6)].flatMap((esf) => CILS_G.map((cil) => ({ esf, cil, adicao: 0, olho: '' })));
+}
+
+export function listaCompra(graus: Grau[], prods: Prod[], aj: Ajustes, diasHist: number, meses = aj.cobrir_meses,
+  minimo?: { vs: number; mf: number } | null) {
   const janela = Math.max(14, Math.min(90, diasHist || 90));
   const cobrir = meses * 30 + aj.entrega_dias + aj.reserva_dias;
   const vendidos = new Set(graus.filter((g) => g.p365 > 0).map((g) => g.product_id));
@@ -116,9 +130,21 @@ export function listaCompra(graus: Grau[], prods: Prod[], aj: Ajustes, diasHist:
     return v ? Number(v) : 0;
   };
   const itens: ItemCompra[] = [];
-  for (const g of graus) {
-    if (!vendidos.has(g.product_id) || !g.p90) continue;     // nunca saiu: fora da compra (Carlos)
-    const precisa = Math.ceil(g.p90 * cobrir / janela - 1e-9);
+  const todos = [...graus];
+  if (minimo) {
+    const tem = new Set(graus.map(chaveGrau));
+    for (const p of prods) for (const c of casasDaGrade(p.tipo)) {
+      const g = { product_id: p.product_id, ...c, loja: 0, casa: 0, geral: 0, p30: 0, p90: 0, p180: 0, p365: 0 };
+      if (!tem.has(chaveGrau(g))) todos.push(g);
+    }
+  }
+  const naGrade = new Set(prods.flatMap((p) => casasDaGrade(p.tipo).map((c) => chaveGrau({ product_id: p.product_id, ...c }))));
+  const minDe = (g: Grau) => !minimo || !naGrade.has(chaveGrau(g)) ? 0 : prod(g.product_id)?.tipo === 'mf' ? Number(minimo.mf || 0) : Number(minimo.vs || 0);
+  for (const g of todos) {
+    const vendeu = vendidos.has(g.product_id) && g.p90 > 0;
+    const min = minDe(g);
+    if (!vendeu && Math.max(g.geral, 0) >= min) continue;     // nunca saiu e tem o mínimo: fora da compra (Carlos)
+    const precisa = Math.max(vendeu ? Math.ceil(g.p90 * cobrir / janela - 1e-9) : 0, min);
     let comprar = Math.max(0, precisa - g.geral);
     if (prod(g.product_id)?.tipo !== 'mf' && comprar % 2) comprar += 1;   // VS por par
     if (comprar) itens.push({ ...g, comprar, custo: Math.round(comprar * preco(g.product_id) / 2 * 100) / 100 });
