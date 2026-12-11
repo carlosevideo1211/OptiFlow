@@ -21,14 +21,39 @@ const partes = (k: string) => { const [pid, e, c, a, o] = k.split('|'); return {
 const desc = (tipo: string, x: { esf: number; cil: number; adicao: number; olho: string }) =>
   tipo === 'mf' ? `esf ${g(x.esf)} · ad ${g(x.adicao, false)} · ${x.olho}` : `esf ${g(x.esf)} · cil ${g(x.cil)}`;
 
-export function ContagemPistola({ onde, prods, aoGravar, lenteDaVez }: { onde: 'loja' | 'lab'; prods: P[]; aoGravar: () => void; lenteDaVez?: string }) {
+// chave de uma casa na contagem (a tabela da tela usa a mesma para mostrar o que foi bipado)
+export const chaveContagem = k2;
+const lerGuardado = (chave: string): Guardado => {
+  try { const d = JSON.parse(localStorage.getItem(chave) || ''); if (d && d.contas) return d as Guardado; } catch { /* vazio */ }
+  return { contas: {}, ultimos: [] };
+};
+// 10/12/2026 (pedido do Carlos: "quando for bipando ela vá sendo lançada na hora"): o que foi bipado fica aqui em cima,
+// para a tabela da tela mostrar a contagem casa por casa (clique soma 1, botão direito tira 1).
+export function useContagem(onde: 'loja' | 'lab') {
   const { tenantId } = useAuth();
   const chaveLocal = `contagem_pistola_${onde}_${tenantId}`;
+  const [dados, setDados] = useState<Guardado>(() => lerGuardado(chaveLocal));
+  const lida = useRef(chaveLocal);
+  useEffect(() => { if (lida.current !== chaveLocal) { lida.current = chaveLocal; setDados(lerGuardado(chaveLocal)); } }, [chaveLocal]);
+  useEffect(() => { if (lida.current === chaveLocal) try { localStorage.setItem(chaveLocal, JSON.stringify(dados)); } catch { /* sem espaço */ } }, [dados, chaveLocal]);
+  const mudar = (k: string, d: number) => setDados(x => {
+    const n = (x.contas[k] || 0) + d; if (n < 0) return x;
+    const contas = { ...x.contas }; if (n > 0) contas[k] = n; else delete contas[k];
+    let ultimos = x.ultimos;
+    if (d > 0) ultimos = [k, ...x.ultimos].slice(0, 30);
+    else { const i = x.ultimos.indexOf(k); if (i >= 0) ultimos = [...x.ultimos.slice(0, i), ...x.ultimos.slice(i + 1)]; }
+    return { contas, ultimos };
+  });
+  return { dados, setDados, mudar };
+}
+export type Contagem = ReturnType<typeof useContagem>;
+
+export function ContagemPistola({ onde, prods, aoGravar, lenteDaVez, cont }: { onde: 'loja' | 'lab'; prods: P[]; aoGravar: () => void; lenteDaVez?: string; cont: Contagem }) {
+  const { tenantId } = useAuth();
   const tabela = onde === 'loja' ? 'lentes_grade' : 'lab_grade';
   const tabMov = onde === 'loja' ? 'lentes_grade_mov' : 'lab_mov';
-  const [dados, setDados] = useState<Guardado>(() => {
-    try { return JSON.parse(localStorage.getItem(chaveLocal) || '') as Guardado; } catch { return { contas: {}, ultimos: [] }; }
-  });
+  const { dados, setDados } = cont;
+  const [maisOpcoes, setMaisOpcoes] = useState(false);
   const [codigo, setCodigo] = useState('');
   const [familias, setFamilias] = useState<Record<string, string>>({});
   const [codNovo, setCodNovo] = useState<{ lido: Lido; texto: string; pid: string } | null>(null);
@@ -37,7 +62,6 @@ export function ContagemPistola({ onde, prods, aoGravar, lenteDaVez }: { onde: '
   const campo = useRef<HTMLInputElement>(null);
   const prod = (id: string) => prods.find(p => p.product_id === id);
 
-  useEffect(() => { try { localStorage.setItem(chaveLocal, JSON.stringify(dados)); } catch { /* sem espaço */ } }, [dados, chaveLocal]);
   useEffect(() => { if (!codNovo) campo.current?.focus(); }, [codNovo]);
   useEffect(() => { if (!tenantId) return;
     supabase.from('lab_codigo_familia').select('familia, product_id').eq('tenant_id', tenantId).then(({ data }: any) => {
@@ -49,7 +73,7 @@ export function ContagemPistola({ onde, prods, aoGravar, lenteDaVez }: { onde: '
     if (!p) { toast.error(`Essa lente não é do estoque ${onde === 'loja' ? 'da loja' : 'do laboratório'}.`); return; }
     if (p.tipo === 'mf' && !['R', 'L'].includes(l.olho)) { toast.error('Esse código não diz se é R ou L. Conte essa lente clicando na casa da tabela.'); return; }
     const k = p.tipo === 'mf' ? k2(pid, l.esf, 0, l.adicao, l.olho) : k2(pid, l.esf, l.cil, 0, '');
-    setDados(d => ({ contas: { ...d.contas, [k]: (d.contas[k] || 0) + 1 }, ultimos: [k, ...d.ultimos].slice(0, 30) }));
+    cont.mudar(k, 1);
     setMarcadas(m => ({ ...m, [pid]: m[pid] ?? true }));
     toast.success(`+1 ${p.nome} — ${desc(p.tipo, partes(k))}`, { id: 'bipe-contagem', duration: 1500 });
   };
@@ -133,7 +157,8 @@ export function ContagemPistola({ onde, prods, aoGravar, lenteDaVez }: { onde: '
   }, [dados, prods]);  // eslint-disable-line react-hooks/exhaustive-deps
   const total = porLente.reduce((a, l) => a + l.lentes, 0);
 
-  const gravar = async () => {
+  // soBipados (10/12/2026, para corrigir): troca só os graus bipados e não zera os outros.
+  const gravar = async (soBipados = false) => {
     const lentes = porLente.filter(l => marcadas[l.pid] !== false);
     if (!lentes.length) { toast.error('Marque a lente que terminou de contar.'); return; }
     setGravando(true);
@@ -145,6 +170,7 @@ export function ContagemPistola({ onde, prods, aoGravar, lenteDaVez }: { onde: '
         const vistos = new Set<string>();
         for (const r of rows) {
           const k = k2(l.pid, r.esf, r.cil, r.adicao, r.olho); vistos.add(k);
+          if (soBipados && !(k in dados.contas)) continue;
           const antes = Number(r.quantidade || 0), depois = dados.contas[k] || 0;
           if (antes !== depois) mudancas.push({ pid: l.pid, esf: +r.esf, cil: +r.cil, adicao: +r.adicao, olho: r.olho || '', antes, depois });
         }
@@ -156,8 +182,8 @@ export function ContagemPistola({ onde, prods, aoGravar, lenteDaVez }: { onde: '
       const zeram = mudancas.filter(m => m.depois === 0 && m.antes > 0).length;
       const pl = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
       const resumo = lentes.map(l => `• ${l.nome}: ${pl(l.lentes, 'lente', 'lentes')} em ${pl(l.graus, 'grau', 'graus')}`).join('\n');
-      if (!window.confirm(`Gravar a contagem ${onde === 'loja' ? 'da LOJA' : 'do LABORATÓRIO'}?\n\n${resumo}\n\n${mudancas.length} graus mudam de número`
-        + (zeram ? `, e ${zeram} graus que tinham lente e não foram bipados vão para 0` : '') + '.')) { setGravando(false); return; }
+      if (!window.confirm(`${soBipados ? 'Gravar SÓ OS GRAUS BIPADOS' : 'Gravar a contagem'} ${onde === 'loja' ? 'da LOJA' : 'do LABORATÓRIO'}?\n\n${resumo}\n\n${mudancas.length} graus mudam de número`
+        + (soBipados ? '. Os outros graus ficam como estão.' : (zeram ? `, e ${zeram} graus que tinham lente e não foram bipados vão para 0` : '') + '.'))) { setGravando(false); return; }
       const agora = new Date().toISOString();
       const linhas = mudancas.map(m => ({ tenant_id: tenantId, product_id: m.pid, esf: m.esf, cil: m.cil, adicao: m.adicao, olho: m.olho,
         quantidade: m.depois, updated_at: agora, ...(onde === 'loja' ? { conferir: false } : {}) }));
@@ -190,7 +216,7 @@ export function ContagemPistola({ onde, prods, aoGravar, lenteDaVez }: { onde: '
         <span style={{ fontSize: 14 }}><b>{total}</b> lentes bipadas</span>
         <div style={{ flex: 1 }} />
         {dados.ultimos.length > 0 && <button className="btn btn-secondary" onClick={desfazer} title="Tira o último bipe">↩ Desfazer o último</button>}
-        <button className="btn btn-primary" disabled={!total || gravando} onClick={gravar}>{gravando ? 'Gravando…' : '✅ Gravar contagem'}</button>
+        <button className="btn btn-primary" disabled={!total || gravando} onClick={() => gravar()}>{gravando ? 'Gravando…' : '✅ Gravar contagem'}</button>
       </div>
       {codNovo && <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 13.5, marginTop: 10 }}>
         <span>Código novo <b style={{ fontFamily: 'monospace' }}>{codNovo.texto}</b>. Qual lente é? (só desta vez)</span>
@@ -200,16 +226,25 @@ export function ContagemPistola({ onde, prods, aoGravar, lenteDaVez }: { onde: '
         <button className="btn btn-primary" disabled={!codNovo.pid} onClick={salvarFamilia}>Salvar</button>
         <button className="btn btn-secondary" onClick={() => setCodNovo(null)}>Cancelar</button>
       </div>}
-      {porLente.length > 0 && <div style={{ marginTop: 10, fontSize: 13.5 }}>
-        {porLente.map(l => <label key={l.pid} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '4px 0', borderTop: '1px solid var(--border)' }}>
+      {porLente.length > 1 && <div style={{ fontSize: 13, marginTop: 6 }}>{porLente.map(l => `${l.nome}: ${l.lentes}`).join(' · ')}</div>}
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>
+        {dados.ultimos.length > 0 && <span>Último: {(() => {
+          const x = partes(dados.ultimos[0]); const p = prod(x.pid); return p ? `${p.nome} — ${desc(p.tipo, x)} (agora ${dados.contas[dados.ultimos[0]] || 0})` : ''; })()}</span>}
+        <div style={{ flex: 1 }} />
+        <button className="btn btn-secondary" style={{ padding: '0 8px', fontSize: 12 }} onClick={() => setMaisOpcoes(v => !v)}>{maisOpcoes ? 'Menos opções ▴' : 'Mais opções ▾'}</button>
+      </div>
+      {maisOpcoes && <div style={{ marginTop: 8, fontSize: 13.5, borderTop: '1px solid var(--border)', paddingTop: 6 }}>
+        {porLente.map(l => <label key={l.pid} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '3px 0' }}>
           <input type="checkbox" checked={marcadas[l.pid] !== false} onChange={e => setMarcadas(m => ({ ...m, [l.pid]: e.target.checked }))} />
           <span style={{ flex: 1 }}><b>{l.nome}</b>: {l.lentes} {l.lentes === 1 ? 'lente' : 'lentes'} em {l.graus} {l.graus === 1 ? 'grau' : 'graus'}</span>
         </label>)}
-        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>Ao gravar, nas lentes marcadas o grau que não foi bipado fica zerado.
-          {' '}<button className="btn btn-secondary" style={{ padding: '0 8px', fontSize: 12 }} onClick={recomecar}>Começar de novo</button></div>
+        <div style={{ fontSize: 12, color: 'var(--text-muted)', margin: '4px 0 8px' }}>Ao gravar a contagem, nas lentes marcadas o grau que não foi bipado fica zerado.
+          Para só corrigir alguns graus, bipe só eles e use "Gravar só os graus bipados".</div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button className="btn btn-secondary" disabled={!total || gravando} onClick={() => gravar(true)}>✏️ Gravar só os graus bipados</button>
+          <button className="btn btn-secondary" disabled={!total} onClick={recomecar}>Começar de novo</button>
+        </div>
       </div>}
-      {dados.ultimos.length > 0 && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>Último: {(() => {
-        const x = partes(dados.ultimos[0]); const p = prod(x.pid); return p ? `${p.nome} — ${desc(p.tipo, x)} (agora ${dados.contas[dados.ultimos[0]] || 0})` : ''; })()}</div>}
     </div>
   );
 }

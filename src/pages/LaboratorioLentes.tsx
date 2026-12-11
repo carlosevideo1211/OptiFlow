@@ -20,7 +20,8 @@ import { ContaLab } from './lab/ContaLabTela';
 import { LOJAS, definirOticas, nomeLoja } from './lab/oticasLista';
 import { OticasTela } from './lab/OticasTela';
 import { FAMILIAS, lerCodigo, type Lido } from './lab/codigoBarras';
-import { ContagemPistola } from './lab/ContagemPistola';
+import { ContagemPistola, useContagem, chaveContagem } from './lab/ContagemPistola';
+import { imprimirGrade } from './lab/gradeImprimir';
 import { MovimentosUnico } from './lab/MovimentosUnico';
 import { vendasCastanhoComoEnvio } from './lab/estoqueUnico';
 
@@ -78,6 +79,24 @@ export default function LaboratorioLentes({ unico = false }: { unico?: boolean }
   const [verAjustes, setVerAjustes] = useState(false);
   const [versaoAj, setVersaoAj] = useState(0);   // muda ao salvar os Ajustes: recarrega lista e relatório
   const prod =prods.find(p => p.product_id === prodId);
+  // 10/12/2026 (pedido do Carlos): a tabela mostra "Minha contagem" (o que foi bipado, começa zerada), "Estoque atual"
+  // ou "Em falta" (quantas faltam para o mínimo da prateleira dos Ajustes).
+  const cont = useContagem('lab');
+  const [vista, setVista] = useState<'minha' | 'estoque' | 'falta'>('estoque');
+  const [minimo, setMinimo] = useState({ vs: 2, mf: 1 });
+  const contando = mexer && modo === 'contagem';
+  useEffect(() => { setVista(v => contando ? 'minha' : v === 'minha' ? 'estoque' : v); }, [contando]);
+  useEffect(() => { if (!tenantId) return;
+    supabase.from('lentes_viagem').select('minimo_vs, minimo_mf').eq('tenant_id', tenantId).maybeSingle().then(({ data }: any) => {
+      if (data) setMinimo({ vs: Number(data.minimo_vs ?? 2), mf: Number(data.minimo_mf ?? 1) }); });
+  }, [tenantId, versaoAj]);
+  const faltaDe = (q: number | null) => q === null || !prod ? 0 : Math.max(0, (prod.tipo === 'mf' ? minimo.mf : minimo.vs) - Math.max(0, q));
+  const valorVista = (e: number, c: number, a: number, o: string): number | null => {
+    if (!prod) return null;
+    if (vista === 'minha') return cont.dados.contas[chaveContagem(prod.product_id, e, c, a, o)] || null;
+    const q = cels[chave(e, c, a, o)]?.quantidade ?? null;
+    return vista === 'falta' ? (faltaDe(q) || null) : q;
+  };
   const prodDe = (id: string) => prods.find(p => p.product_id === id);
 
   useEffect(() => {
@@ -316,6 +335,21 @@ export default function LaboratorioLentes({ unico = false }: { unico?: boolean }
   const th = { border: '1px solid var(--border)', padding: '4px 6px', fontSize: 11.5, background: 'var(--bg-input)', whiteSpace: 'nowrap' } as const;
   const celula = (e: number, c: number, a: number, o: string) => {
     const v = cels[chave(e, c, a, o)], q = v?.quantidade ?? null, nc = prod ? naCesta(prod.product_id, e, c, a, o) : 0;
+    const base = { border: '1px solid var(--border)', textAlign: 'center', cursor: 'pointer', padding: '4px 2px', minWidth: 34, fontWeight: 700 } as const;
+    if (vista === 'minha' && prod) {
+      const kk = chaveContagem(prod.product_id, e, c, a, o), n = cont.dados.contas[kk] || 0, ult = cont.dados.ultimos[0] === kk;
+      return <td key={o + a + c} onClick={() => cont.mudar(kk, 1)} onContextMenu={ev => { ev.preventDefault(); cont.mudar(kk, -1); }}
+        title={`${descGrau(prod.tipo, e, c, a, o)}
+Bipadas: ${n} (clique soma 1, botão direito tira 1)
+No sistema: ${q ?? 0}`}
+        style={{ ...base, background: ult ? '#fde68a' : 'transparent', color: ult ? '#713f12' : undefined, outline: ult ? '2px solid #d97706' : undefined, outlineOffset: -2 }}>{n || ''}</td>;
+    }
+    if (vista === 'falta') {
+      const f = faltaDe(q);
+      return <td key={o + a + c} onClick={() => mexer && clicar(e, c, a, o)} title={`${descGrau(prod?.tipo || 'vs', e, c, a, o)}
+Tem: ${q ?? 0}${f ? ` · faltam ${f} para o mínimo` : ''}`}
+        style={{ ...base, cursor: mexer ? 'pointer' : 'default', background: !f ? 'transparent' : (q ?? 0) <= 0 ? 'rgba(239,68,68,.25)' : 'rgba(245,158,11,.22)' }}>{f || ''}</td>;
+    }
     const cor = q !== null && q <= 0 ? 'rgba(239,68,68,.25)' : 'transparent';   // cor só para problema (acabou)
     return <td key={o + a + c} onClick={() => clicar(e, c, a, o)}
       onContextMenu={ev => { if (nc && prod) { ev.preventDefault(); porNaCesta({ product_id: prod.product_id, esf: e, cil: c, adicao: a, olho: o }, -1); } }}
@@ -432,8 +466,15 @@ export default function LaboratorioLentes({ unico = false }: { unico?: boolean }
             {mexer ? seg<Modo>(modo, setModo, [['enviar', '📦 Pôr no envio'], ['entrada', '➕ Entrada'], ['saida', '➖ Quebra'], ['contagem', '🔢 Contagem']])
               : <button className="btn btn-secondary" onClick={() => setMexer(true)}>✏️ Mexer no estoque</button>}
           </div>
-          {mexer && modo === 'contagem' && <ContagemPistola onde="lab" prods={prods} aoGravar={carregar} lenteDaVez={prodId} />}
-          {mexer && <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 8 }}>{modo === 'enviar' ? 'Cada clique põe 1 lente no envio (botão direito tira).' : 'Cada clique muda 1 lente neste grau.'}</div>}
+          {contando && <ContagemPistola onde="lab" prods={prods} aoGravar={() => { carregar(); }} lenteDaVez={prodId} cont={cont} />}
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
+            {seg<typeof vista>(vista, setVista, [...(contando ? [['minha', 'Minha contagem'] as [typeof vista, string]] : []), ['estoque', 'Estoque atual'], ['falta', 'Em falta']])}
+            <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{vista === 'minha' ? 'O que foi bipado. Clique soma 1 · botão direito tira 1.'
+              : vista === 'falta' ? <>Quantas faltam para o mínimo da prateleira (VS {minimo.vs}, MF {minimo.mf} por lado).{!unico && <> <button className="btn btn-secondary" style={{ padding: '0 8px', fontSize: 12 }} onClick={() => setAba('compra')}>ver quanto comprar →</button></>}</>
+              : mexer ? (modo === 'enviar' ? 'Cada clique põe 1 lente no envio (botão direito tira).' : 'Cada clique muda 1 lente neste grau.') : ''}</span>
+            <div style={{ flex: 1 }} />
+            <button className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: 12.5 }} onClick={() => imprimirGrade(prod.nome, prod.tipo, vista === 'minha' ? 'Minha contagem' : vista === 'falta' ? 'Em falta' : 'Estoque atual', valorVista)}>🖨 Imprimir / Excel</button>
+          </div>
           {carregando ? <div style={{ padding: 20 }}>Carregando…</div> : prod.tipo === 'vs'
             ? <>{tabelaVS('Esférico positivo (0,00 a +6,00)', faixa(0, 6))}{tabelaVS('Esférico negativo (−0,25 a −6,00)', faixa(-0.25, -6))}</>
             : tabelaMF()}

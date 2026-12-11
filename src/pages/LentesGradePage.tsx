@@ -11,7 +11,8 @@ import toast from 'react-hot-toast';
 import { toLocalDateStr } from './crediario/crediarioTypes';
 import { abrirDocumentoImprimivel, type CelulaExcel, type OpcoesExcel, type PlanilhaExcel } from '../utils/printDoc';
 import LaboratorioLentes from './LaboratorioLentes';
-import { ContagemPistola } from './lab/ContagemPistola';
+import { ContagemPistola, useContagem, chaveContagem } from './lab/ContagemPistola';
+import { imprimirGrade } from './lab/gradeImprimir';
 import { useEstoqueUnico } from './lab/estoqueUnico';
 
 // Letra da coluna do Excel (0 -> A, 25 -> Z, 26 -> AA)
@@ -21,7 +22,7 @@ interface ProdGrade { product_id: string; tipo: 'vs' | 'mf'; nome: string; }
 interface Cel { id?: string; esf: number; cil: number; adicao: number; olho: string; quantidade: number; conferir: boolean; }
 interface Vendida { mes: string; produto: string; tipo: string; esf: number; cil: number; adicao: number; olho: string; lentes: number; }
 type Modo = 'entrada' | 'saida' | 'contagem';
-type Visao = 'estoque' | 'vendas' | 'cobertura';
+type Visao = 'estoque' | 'vendas' | 'cobertura' | 'falta' | 'minha';
 
 const CILS = [0, -0.25, -0.5, -0.75, -1, -1.25, -1.5, -1.75, -2];
 const ADDS = [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3];
@@ -87,6 +88,22 @@ export default function LentesGradePage() {
   const [vendas6, setVendas6] = useState<Vendida[]>([]);
 
   const prod = prods.find(p => p.product_id === prodId);
+  // 10/12/2026 (pedido do Carlos): "Minha contagem" (o que foi bipado, começa zerada) e "Em falta" (para o mínimo da prateleira)
+  const cont = useContagem('loja');
+  const [minimo, setMinimo] = useState({ vs: 2, mf: 1 });
+  const contando = mexer && modo === 'contagem';
+  useEffect(() => { setVisao(v => contando ? 'minha' : v === 'minha' ? 'estoque' : v); }, [contando]);
+  useEffect(() => { if (!tenantId) return;
+    supabase.from('lentes_viagem').select('minimo_vs, minimo_mf').eq('tenant_id', tenantId).maybeSingle().then(({ data }: any) => {
+      if (data) setMinimo({ vs: Number(data.minimo_vs ?? 2), mf: Number(data.minimo_mf ?? 1) }); });
+  }, [tenantId]);
+  const faltaDe = (q: number | null) => q === null || !prod ? 0 : Math.max(0, (prod.tipo === 'mf' ? minimo.mf : minimo.vs) - Math.max(0, q));
+  const valorVista = (e: number, c: number, a: number, o: string): number | null => {
+    if (!prod) return null;
+    if (visao === 'minha') return cont.dados.contas[chaveContagem(prod.product_id, e, c, a, o)] || null;
+    const q = cels[chave(e, c, a, o)]?.quantidade ?? null;
+    return visao === 'falta' ? (faltaDe(q) || null) : q;
+  };
 
   useEffect(() => {
     if (!tenantId) return;
@@ -169,6 +186,21 @@ export default function LentesGradePage() {
     const q = v?.quantidade ?? null;
     const key = o + a + c;
     if (soConferir && !v?.conferir) return <td key={key} style={{ border: '1px solid var(--border)', background: 'var(--bg-card)' }} />;
+    const base = { border: '1px solid var(--border)', textAlign: 'center', cursor: 'pointer', padding: '4px 2px', minWidth: 34, fontWeight: 700 } as const;
+    if (visao === 'minha' && prod) {
+      const kk = chaveContagem(prod.product_id, e, c, a, o), n = cont.dados.contas[kk] || 0, ult = cont.dados.ultimos[0] === kk;
+      return <td key={key} onClick={() => cont.mudar(kk, 1)} onContextMenu={ev => { ev.preventDefault(); cont.mudar(kk, -1); }}
+        title={`${descGrau(prod.tipo, e, c, a, o)}
+Bipadas: ${n} (clique soma 1, botão direito tira 1)
+No sistema: ${q ?? 0}`}
+        style={{ ...base, background: ult ? '#fde68a' : 'transparent', color: ult ? '#713f12' : undefined, outline: ult ? '2px solid #d97706' : undefined, outlineOffset: -2 }}>{n || ''}</td>;
+    }
+    if (visao === 'falta') {
+      const f = faltaDe(q);
+      return <td key={key} onClick={() => lancar(e, c, a, o)} title={`${descGrau(prod?.tipo || 'vs', e, c, a, o)}
+Tem: ${q ?? 0}${f ? ` · faltam ${f} para o mínimo` : ''}`}
+        style={{ ...base, cursor: mexer ? 'pointer' : 'default', background: !f ? 'transparent' : (q ?? 0) <= 0 ? 'rgba(239,68,68,.25)' : 'rgba(245,158,11,.22)' }}>{f || ''}</td>;
+    }
     let txt: any = q === null ? '' : q;
     let cor = q !== null && q <= 0 ? 'rgba(239,68,68,.25)' : 'transparent';   // cor só para problema
     if (visao === 'vendas') {
@@ -188,7 +220,7 @@ export default function LentesGradePage() {
   const th = { border: '1px solid var(--border)', padding: '4px 6px', fontSize: 11.5, background: 'var(--bg-input)', whiteSpace: 'nowrap' } as const;
   const somaLinha = (pares: [number, number, number, string][]) => pares.reduce((s, [e, c, a, o]) => {
     const k = chave(e, c, a, o);
-    return s + (visao === 'vendas' ? (vendidasGrau[k] || 0) : Math.max(0, cels[k]?.quantidade || 0));
+    return s + (visao === 'vendas' ? (vendidasGrau[k] || 0) : visao === 'minha' || visao === 'falta' ? (valorVista(e, c, a, o) || 0) : Math.max(0, cels[k]?.quantidade || 0));
   }, 0);
 
   const tabelaVS = (titulo: string, esfs: number[]) => (
@@ -336,17 +368,21 @@ export default function LentesGradePage() {
             {conferir > 0 && <label style={{ color: '#eab308', display: 'flex', gap: 6, alignItems: 'center', fontSize: 13 }}><input type="checkbox" checked={soConferir} onChange={e => setSoConferir(e.target.checked)} /> <b>{conferir}</b> para conferir</label>}
             <div style={{ flex: 1 }} />
             <select className="form-input" style={{ width: 'auto', padding: '5px 8px', fontSize: 13 }} value={visao} onChange={e => setVisao(e.target.value as Visao)} title="O que mostrar na grade">
-              <option value="estoque">Mostrar: estoque</option><option value="vendas">Mostrar: vendidas ({MESES_GIRO} meses)</option><option value="cobertura">Mostrar: meses de estoque</option></select>
+              {contando && <option value="minha">Mostrar: minha contagem</option>}
+              <option value="estoque">Mostrar: estoque</option><option value="falta">Mostrar: em falta</option><option value="vendas">Mostrar: vendidas ({MESES_GIRO} meses)</option><option value="cobertura">Mostrar: meses de estoque</option></select>
             {unico.ligado && unico.idsLab.has(prodId) ? null : mexer ? seg<Modo>(modo, setModo, [['entrada', '➕ Entrada'], ['saida', '➖ Saída'], ['contagem', '🔢 Contagem']])
               : <button className="btn btn-secondary" onClick={() => setMexer(true)}>✏️ Mexer no estoque</button>}
-            <select className="form-input" style={{ width: 'auto', padding: '5px 8px', fontSize: 13 }} value="" onChange={e => { if (e.target.value) imprimir(e.target.value === 'folha'); }}>
-              <option value="">🖨️ Imprimir…</option><option value="estoque">O estoque</option><option value="folha">Folha de contagem</option></select>
+            <select className="form-input" style={{ width: 'auto', padding: '5px 8px', fontSize: 13 }} value="" onChange={e => { const v = e.target.value; if (!v) return;
+                if (v === 'tela' && prod) imprimirGrade(prod.nome, prod.tipo, visao === 'minha' ? 'Minha contagem' : 'Em falta', valorVista); else imprimir(v === 'folha'); }}>
+              <option value="">🖨️ Imprimir…</option><option value="estoque">O estoque</option>{(visao === 'minha' || visao === 'falta') && <option value="tela">{visao === 'minha' ? 'Minha contagem' : 'Em falta'}</option>}<option value="folha">Folha de contagem</option></select>
           </div>
-          {mexer && modo === 'contagem' && <ContagemPistola onde="loja" prods={prods} aoGravar={carregar} lenteDaVez={prodId} />}
+          {mexer && modo === 'contagem' && <ContagemPistola onde="loja" prods={prods} aoGravar={carregar} lenteDaVez={prodId} cont={cont} />}
           {carregando ? <div style={{ padding: 20 }}>Carregando…</div> : prod.tipo === 'vs'
             ? <>{tabelaVS('Esférico positivo (0,00 a +6,00)', faixa(0, 6))}{tabelaVS('Esférico negativo (−0,25 a −6,00)', faixa(-0.25, -6))}</>
             : tabelaMF()}
           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
+            {visao === 'minha' && <>O que foi bipado. Clique soma 1 · botão direito tira 1 · <span style={{ background: '#fde68a', color: '#713f12', padding: '0 6px' }}>amarelo</span> = último bipe.</>}
+            {visao === 'falta' && <>Quantas faltam para o mínimo da prateleira (VS {minimo.vs}, MF {minimo.mf} por lado). <span style={{ background: 'rgba(239,68,68,.25)', padding: '0 6px' }}>vermelho</span> = acabou.</>}
             {visao === 'estoque' && <><span style={{ background: 'rgba(239,68,68,.25)', padding: '0 6px' }}>vermelho</span> = acabou{conferir > 0 && <> · <span style={{ outline: '2px solid #eab308', padding: '0 6px' }}>?</span> = conferir na prateleira</>}</>}
             {visao === 'vendas' && <>Quantas lentes de cada grau saíram nas OS dos últimos {MESES_GIRO} meses. <span style={{ background: 'rgba(34,197,94,.45)', padding: '0 6px' }}>verde forte</span> = sai muito · <span style={{ background: 'rgba(148,163,184,.15)', padding: '0 6px' }}>cinza</span> = tem estoque e não saiu nenhuma.</>}
             {visao === 'cobertura' && <>Para quantos meses o estoque dá, no ritmo de venda dos últimos {MESES_GIRO} meses. <span style={{ background: 'rgba(239,68,68,.3)', padding: '0 6px' }}>vermelho</span> = acaba em menos de 1 mês · ∞ = parado (não vende).</>}
