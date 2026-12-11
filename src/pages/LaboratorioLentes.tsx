@@ -90,11 +90,12 @@ export default function LaboratorioLentes({ unico = false }: { unico?: boolean }
     supabase.from('lentes_viagem').select('minimo_vs, minimo_mf').eq('tenant_id', tenantId).maybeSingle().then(({ data }: any) => {
       if (data) setMinimo({ vs: Number(data.minimo_vs ?? 2), mf: Number(data.minimo_mf ?? 1) }); });
   }, [tenantId, versaoAj]);
-  const faltaDe = (q: number | null) => q === null || !prod ? 0 : Math.max(0, (prod.tipo === 'mf' ? minimo.mf : minimo.vs) - Math.max(0, q));
+  // 10/12/2026 (Carlos): casa vazia na grade = grau que nunca teve lente = acabou (conta como 0 e como falta)
+  const faltaDe = (q: number | null) => !prod ? 0 : Math.max(0, (prod.tipo === 'mf' ? minimo.mf : minimo.vs) - Math.max(0, q ?? 0));
   const valorVista = (e: number, c: number, a: number, o: string): number | null => {
     if (!prod) return null;
     if (vista === 'minha') return cont.dados.contas[chaveContagem(prod.product_id, e, c, a, o)] || null;
-    const q = cels[chave(e, c, a, o)]?.quantidade ?? null;
+    const q = cels[chave(e, c, a, o)]?.quantidade ?? 0;
     return vista === 'falta' ? (faltaDe(q) || null) : q;
   };
   const prodDe = (id: string) => prods.find(p => p.product_id === id);
@@ -331,7 +332,10 @@ export default function LaboratorioLentes({ unico = false }: { unico?: boolean }
   };
 
   const total = Object.values(cels).reduce((s, c) => s + Math.max(0, c.quantidade), 0);
-  const zerados = Object.values(cels).filter(c => c.quantidade <= 0).length;
+  const casasGrade: [number, number, number, string][] = !prod ? [] : prod.tipo === 'mf'
+    ? faixa(0, 3).flatMap(e => ADDS.flatMap(a => ['R', 'L'].map(o => [e, 0, a, o] as [number, number, number, string])))
+    : [...faixa(0, 6), ...faixa(-0.25, -6)].flatMap(e => CILS.map(c => [e, c, 0, ''] as [number, number, number, string]));
+  const zerados = casasGrade.filter(([e, c, a, o]) => (cels[chave(e, c, a, o)]?.quantidade ?? 0) <= 0).length;
   const th = { border: '1px solid var(--border)', padding: '4px 6px', fontSize: 11.5, background: 'var(--bg-input)', whiteSpace: 'nowrap' } as const;
   const celula = (e: number, c: number, a: number, o: string) => {
     const v = cels[chave(e, c, a, o)], q = v?.quantidade ?? null, nc = prod ? naCesta(prod.product_id, e, c, a, o) : 0;
@@ -350,13 +354,13 @@ No sistema: ${q ?? 0}`}
 Tem: ${q ?? 0}${f ? ` · faltam ${f} para o mínimo` : ''}`}
         style={{ ...base, cursor: mexer ? 'pointer' : 'default', background: !f ? 'transparent' : (q ?? 0) <= 0 ? 'rgba(239,68,68,.25)' : 'rgba(245,158,11,.22)' }}>{f || ''}</td>;
     }
-    const cor = q !== null && q <= 0 ? 'rgba(239,68,68,.25)' : 'transparent';   // cor só para problema (acabou)
+    const cor = (q ?? 0) <= 0 ? 'rgba(239,68,68,.25)' : 'transparent';   // cor só para problema (acabou)
     return <td key={o + a + c} onClick={() => clicar(e, c, a, o)}
       onContextMenu={ev => { if (nc && prod) { ev.preventDefault(); porNaCesta({ product_id: prod.product_id, esf: e, cil: c, adicao: a, olho: o }, -1); } }}
       title={`${descGrau(prod?.tipo || 'vs', e, c, a, o)}\nNo laboratório: ${q ?? 0}${nc ? `\nNo envio: ${nc} (botão direito tira 1)` : ''}`}
       style={{ border: '1px solid var(--border)', textAlign: 'center', cursor: 'pointer', padding: '4px 2px', minWidth: 34, background: cor, fontWeight: 700,
         outline: nc ? '2px solid #6366f1' : undefined, outlineOffset: -2 }}>
-      {q === null ? '' : q}{nc ? <sup style={{ color: '#6366f1' }}>−{nc}</sup> : null}</td>;
+      {q ?? 0}{nc ? <sup style={{ color: '#6366f1' }}>−{nc}</sup> : null}</td>;
   };
   const tabelaVS = (titulo: string, esfs: number[]) => (
     <div style={{ overflowX: 'auto', marginBottom: 16 }}>

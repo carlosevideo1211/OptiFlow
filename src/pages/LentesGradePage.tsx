@@ -97,11 +97,12 @@ export default function LentesGradePage() {
     supabase.from('lentes_viagem').select('minimo_vs, minimo_mf').eq('tenant_id', tenantId).maybeSingle().then(({ data }: any) => {
       if (data) setMinimo({ vs: Number(data.minimo_vs ?? 2), mf: Number(data.minimo_mf ?? 1) }); });
   }, [tenantId]);
-  const faltaDe = (q: number | null) => q === null || !prod ? 0 : Math.max(0, (prod.tipo === 'mf' ? minimo.mf : minimo.vs) - Math.max(0, q));
+  // 10/12/2026 (Carlos): casa vazia na grade = grau sem lente = acabou (conta como 0 e como falta)
+  const faltaDe = (q: number | null) => !prod ? 0 : Math.max(0, (prod.tipo === 'mf' ? minimo.mf : minimo.vs) - Math.max(0, q ?? 0));
   const valorVista = (e: number, c: number, a: number, o: string): number | null => {
     if (!prod) return null;
     if (visao === 'minha') return cont.dados.contas[chaveContagem(prod.product_id, e, c, a, o)] || null;
-    const q = cels[chave(e, c, a, o)]?.quantidade ?? null;
+    const q = cels[chave(e, c, a, o)]?.quantidade ?? 0;
     return visao === 'falta' ? (faltaDe(q) || null) : q;
   };
 
@@ -201,8 +202,8 @@ No sistema: ${q ?? 0}`}
 Tem: ${q ?? 0}${f ? ` · faltam ${f} para o mínimo` : ''}`}
         style={{ ...base, cursor: mexer ? 'pointer' : 'default', background: !f ? 'transparent' : (q ?? 0) <= 0 ? 'rgba(239,68,68,.25)' : 'rgba(245,158,11,.22)' }}>{f || ''}</td>;
     }
-    let txt: any = q === null ? '' : q;
-    let cor = q !== null && q <= 0 ? 'rgba(239,68,68,.25)' : 'transparent';   // cor só para problema
+    let txt: any = q ?? 0;
+    let cor = (q ?? 0) <= 0 ? 'rgba(239,68,68,.25)' : 'transparent';   // cor só para problema
     if (visao === 'vendas') {
       const vend = vendidasGrau[k] || 0;
       txt = vend || <span style={{ opacity: .25 }}>0</span>;
@@ -318,7 +319,10 @@ Tem: ${q ?? 0}${f ? ` · faltam ${f} para o mínimo` : ''}`}
   };
 
   const total = Object.values(cels).reduce((s, c) => s + Math.max(0, c.quantidade), 0);
-  const zerados = Object.values(cels).filter(c => c.quantidade <= 0).length;
+  const casasGrade: [number, number, number, string][] = !prod ? [] : prod.tipo === 'mf'
+    ? faixa(0, 3).flatMap(e => ADDS.flatMap(a => ['R', 'L'].map(o => [e, 0, a, o] as [number, number, number, string])))
+    : [...faixa(0, 6), ...faixa(-0.25, -6)].flatMap(e => CILS.map(c => [e, c, 0, ''] as [number, number, number, string]));
+  const zerados = casasGrade.filter(([e, c, a, o]) => (cels[chave(e, c, a, o)]?.quantidade ?? 0) <= 0).length;
   const conferir = Object.values(cels).filter(c => c.conferir).length;
   const vendidas6Prod = Object.values(vendidasGrau).reduce((s, v) => s + v, 0);
   const btnAba = (k: typeof aba, t: string) => <button onClick={() => setAba(k)} style={{ padding: '9px 16px', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: 13, background: aba === k ? '#6366f1' : 'transparent', color: aba === k ? 'white' : 'var(--text-muted)', borderRadius: '6px 6px 0 0' }}>{t}</button>;
