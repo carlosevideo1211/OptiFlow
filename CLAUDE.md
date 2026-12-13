@@ -901,3 +901,11 @@ MRR (Ativos) corrigido de R$ 550,00 para R$ 770,00.
   e system_admin, usam admin_tenant_id (uuid) e, sem ele, RECUSAM (403 "Abra a loja pelo Painel Admin"). Para os demais
   usuarios o campo e ignorado. create-asaas-subscription ja bloqueava (exige perfil.tenant_id = tenant_id).
 - Funcao nova que descobre a loja pelo perfil: aplicar a mesma regra (ver o bloco "07/12/2026" em whatsapp-manage).
+
+## Sessao 13/12/2026 - Consulta em dobro na The Opto
+- Fluxo do Marcos: "Nova Consulta" (NovaConsultaModal: poe na Fila com valor/pagamento, procedure_type 'Consulta') e
+  depois Pacientes > "Atender" (PacientesTab: SEMPRE inseria outra consulta, procedimento "Atendimento"), onde ele faz o
+  exame. Resultado: 35 pares no mesmo dia (consulta da fila com valor e 23 lancamentos em clinic_financial_entries, sem
+  exame; consulta "Atendimento" com o exame, sem valor). Financeiro nao dobrou.
+- Correcao: PacientesTab.abrirAtender abre a consulta que o paciente ja tem HOJE (nao cancelada, a mais nova) em vez de
+  criar outra; so abre a janela de profissional/procedimento quando nao ha nenhuma.

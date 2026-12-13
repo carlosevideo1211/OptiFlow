@@ -63,8 +63,14 @@ export default function PacientesTab() {
       .then(({ data }) => setProcedures(data || []));
   }, [tenantId]);
 
-  const abrirAtender = (p: PacienteResumo, e: React.MouseEvent) => {
+  const abrirAtender = async (p: PacienteResumo, e: React.MouseEvent) => {
     e.stopPropagation();
+    // 13/12/2026 (Marcos Nain, The Opto): quem ja entrou na Fila pela "Nova Consulta" ganhava uma SEGUNDA consulta ao
+    // clicar aqui (35 pacientes em dobro). Se o paciente ja tem consulta hoje (nao cancelada), abre essa.
+    const { data: hoje } = await supabase.from('consultations').select('id')
+      .eq('tenant_id', tenantId).eq('customer_id', p.customer_id).eq('date', toLocalDateStr())
+      .neq('status', 'cancelada').order('created_at', { ascending: false }).limit(1);
+    if (hoje?.length) { navigate('/consulta/atendimento/' + hoje[0].id); return; }
     setAtenderForm({ professional_id: '', procedure_id: '' });
     setNovoProcedimento(null);
     setAtenderPaciente(p);
