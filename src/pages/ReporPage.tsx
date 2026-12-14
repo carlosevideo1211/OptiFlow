@@ -153,7 +153,7 @@ function useLab(ligado: boolean) {
       }
       linhas.sort((a, b) => a.grau.localeCompare(b.grau, 'pt-BR', { numeric: true }));
       return { id: p.product_id, nome: p.nome, comprar: linhas.reduce((a, l) => a + l.comprar, 0), linhas, grade: { tipo: p.tipo, itens, estoque } };
-    }).filter(g => g.linhas.length).sort((a, b) => a.nome.localeCompare(b.nome));
+    }).sort((a, b) => a.nome.localeCompare(b.nome));   // 14/12: as 8 lentes sempre aparecem (botões), mesmo sem nada a comprar
     return { grupos, previa: base.diasHist < 90, pedido: base.ajustes.data_pedido, parados, valorParado };
   }, [base, prods, custo]);
 }
@@ -164,6 +164,7 @@ export default function ReporPage() {
   const [podeLab, setPodeLab] = useState(false);
   const [onde, setOnde] = useState<'loja' | 'lab'>('loja');
   const [aberto, setAberto] = useState<string | null>(null);
+  const [lenteId, setLenteId] = useState<string | null>(null);
   const [verGrade, setVerGrade] = useState<'comprar' | 'estoque'>('comprar');
   useEffect(() => {
     setPodeLab(false);
@@ -180,17 +181,22 @@ export default function ReporPage() {
   const parado = junto ? (lab && loja ? { n: lab.parados + loja.parados, v: lab.valorParado + loja.valorParado } : null)
     : loja ? { n: loja.parados, v: loja.valorParado } : null;
   const grupos = atual?.grupos || [];
-  const itens = grupos.reduce((a, g) => a + (g.linhas.length || 1), 0);
+  const itens = grupos.filter(g => g.comprar > 0).reduce((a, g) => a + (g.linhas.length || 1), 0);
+  const lentes = grupos.filter(g => g.grade), outrosProd = grupos.filter(g => !g.grade && g.comprar > 0);
+  const lenteSel = lentes.find(g => g.id === lenteId) || lentes[0];
   const pecas = grupos.reduce((a, g) => a + g.comprar, 0);
 
   // 14/12/2026 (Carlos): o pedido em PDF no mesmo modelo da tela: cada lente com a planilha "Comprar" e a planilha
   // "Estoque atual" (vermelho = acabou); os outros produtos numa lista no fim.
-  const imprimir = () => {
+  const imprimir = (so?: Grupo) => {
     const hoje = toLocalDateStr();
-    const titulo = junto ? 'Pedido de reposição' : `Pedido de reposição — ${onde === 'lab' ? 'Laboratório' : 'Loja'}`;
-    const comGrade = grupos.filter(g => g.grade), semGrade = grupos.filter(g => !g.grade);
+    const titulo = so ? `Reposição — ${so.nome}` : junto ? 'Pedido de reposição' : `Pedido de reposição — ${onde === 'lab' ? 'Laboratório' : 'Loja'}`;
+    const lista = so ? [so] : grupos.filter(g => g.comprar > 0 || g.grade);
+    const comGrade = lista.filter(g => g.grade), semGrade = lista.filter(g => !g.grade);
+    const pecasDoc = lista.reduce((a, g) => a + g.comprar, 0);
+    const arq = so ? `reposicao_${so.nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_')}_${hoje}` : `reposicao_${junto ? 'geral' : onde}_${hoje}`;
     const k = (e: number, c: number, a: number, o: string) => chave(e, c, a, o);
-    const lentes = comGrade.map(g => {
+    const planilhas = comGrade.map(g => {
       const comp = new Map(g.grade!.itens.map(i => [k(i.esf, i.cil, i.adicao, i.olho), i.comprar]));
       const fora = g.grade!.itens.filter(i => !casasDaGrade(g.grade!.tipo).some(c => k(c.esf, c.cil, c.adicao, c.olho) === k(i.esf, i.cil, i.adicao, i.olho)));
       return htmlGrade(g.nome, g.grade!.tipo, `Comprar ${g.comprar}`, (e, c, a, o) => comp.get(k(e, c, a, o)) ?? null, { mostrarZero: false })
@@ -199,8 +205,8 @@ export default function ReporPage() {
     }).join('');
     const outros = semGrade.length ? `<div class="print-page"><h3>Outros produtos</h3><table><thead><tr><th>Produto</th><th>Situação</th><th>Comprar</th></tr></thead><tbody>
       ${semGrade.map(g => `<tr><td style="text-align:left">${g.nome}</td><td>${g.info || ''}</td><td><b>${g.comprar}</b></td></tr>`).join('')}</tbody></table></div>` : '';
-    const body = `<h2>${titulo}</h2><div class="muted">${hoje.split('-').reverse().join('/')} · ${pecas} peças</div>${lentes}${outros}`;
-    abrirDocumentoImprimivel({ title: titulo, filename: `reposicao_${junto ? 'geral' : onde}_${hoje}.pdf`, body, excel: { filename: `reposicao_${junto ? 'geral' : onde}_${hoje}.xlsx` },
+    const body = `<h2>${titulo}</h2><div class="muted">${hoje.split('-').reverse().join('/')} · ${pecasDoc} peças</div>${planilhas}${outros}`;
+    abrirDocumentoImprimivel({ title: titulo, filename: `${arq}.pdf`, body, excel: { filename: `${arq}.xlsx` },
       css: cssGrade('mf') + ` h2{margin:4px 0} h3{margin:10px 0 4px} .muted{color:#555;margin:4px 0 8px;font-size:12px}` });
   };
 
@@ -229,34 +235,45 @@ export default function ReporPage() {
           ? `Pedido ao fornecedor: uma vez por mês${lab?.pedido ? ` · próximo em ${lab.pedido.split('-').reverse().join('/')}` : ''}${lab?.previa ? ' · prévia: menos de 90 dias de vendas' : ''}`
           : `Pedido ao laboratório: toda semana (chega em ${LOJA_PRAZO_DIAS} dias)`}</span>
         <div style={{ flex: 1 }} />
-        <button className="btn btn-primary" onClick={imprimir} disabled={!grupos.length}>🖨️ Imprimir pedido</button>
+        <button className="btn btn-primary" onClick={() => imprimir()} disabled={!grupos.length}>🖨️ Imprimir pedido</button>
       </div>
-      <div className="card" style={{ padding: '4px 14px' }}>
-        {!atual && <div style={{ padding: 14 }}>Carregando…</div>}
-        {atual && !grupos.length && <div style={{ padding: 14, color: 'var(--text-muted)' }}>Nada para repor agora.</div>}
-        {grupos.map(gr => <div key={gr.id} style={{ borderTop: '1px solid var(--border)' }}>
+      {!atual && <div className="card" style={{ padding: 14 }}>Carregando…</div>}
+      {atual && !grupos.length && <div className="card" style={{ padding: 14, color: 'var(--text-muted)' }}>Nada para repor agora.</div>}
+      {/* 14/12/2026 (Carlos): as lentes em botões; a planilha da escolhida, com imprimir/baixar só ela */}
+      {lenteSel && <div className="card" style={{ padding: 14, marginBottom: 12 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+          {lentes.map(g => <button key={g.id} onClick={() => setLenteId(g.id)}
+            style={{ padding: '7px 14px', borderRadius: 10, cursor: 'pointer', fontSize: 13, fontWeight: 700, border: '1px solid var(--border)',
+              background: lenteSel.id === g.id ? '#6366f1' : 'var(--bg-input)', color: lenteSel.id === g.id ? '#fff' : 'var(--text)' }}>{g.nome}</button>)}
+        </div>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
+          <b style={{ fontSize: 15 }}>{lenteSel.nome}</b>
+          <span style={{ fontSize: 13 }}>{lenteSel.comprar ? <>comprar <b>{lenteSel.comprar}</b> · {lenteSel.linhas.length} {lenteSel.linhas.length === 1 ? 'grau' : 'graus'}</> : <span style={{ color: 'var(--text-muted)' }}>nada para comprar</span>}</span>
+          <div style={{ display: 'inline-flex', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
+            {([['comprar', 'Comprar'], ['estoque', 'Estoque atual']] as const).map(([v, t]) => <button key={v} onClick={() => setVerGrade(v)}
+              style={{ padding: '5px 12px', border: 'none', cursor: 'pointer', fontSize: 12.5, fontWeight: 600,
+                background: verGrade === v ? '#6366f1' : 'transparent', color: verGrade === v ? '#fff' : 'var(--text-muted)' }}>{t}</button>)}</div>
+          <div style={{ flex: 1 }} />
+          <button className="btn btn-secondary" onClick={() => imprimir(lenteSel)}>🖨️ Imprimir / baixar esta lente</button>
+        </div>
+        {verGrade === 'comprar' ? <GradeCompra tipo={lenteSel.grade!.tipo} itens={lenteSel.grade!.itens as any} /> : <GradeEstoque tipo={lenteSel.grade!.tipo} estoque={lenteSel.grade!.estoque} />}
+      </div>}
+      {outrosProd.length > 0 && <div className="card" style={{ padding: '4px 14px' }}>
+        <div style={{ padding: '10px 0 6px', fontWeight: 700, fontSize: 14 }}>Outros produtos</div>
+        {outrosProd.map(gr => <div key={gr.id} style={{ borderTop: '1px solid var(--border)' }}>
           <div onClick={() => gr.linhas.length && setAberto(aberto === gr.id ? null : gr.id)}
             style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '10px 0', fontSize: 14, cursor: gr.linhas.length ? 'pointer' : undefined }}>
             <span><b>{gr.nome}</b>{gr.linhas.length > 0 && <span style={{ color: 'var(--text-muted)' }}> · {gr.linhas.length} {gr.linhas.length === 1 ? 'grau' : 'graus'}</span>}</span>
             <span style={{ whiteSpace: 'nowrap' }}>{gr.info && <span style={{ color: 'var(--text-muted)' }}>{gr.info} · </span>}<b>comprar {gr.comprar}</b>
               {gr.linhas.length > 0 && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}> {aberto === gr.id ? '▲' : 'ver ▼'}</span>}</span>
           </div>
-          {aberto === gr.id && gr.grade && <div style={{ padding: '0 0 12px' }}>
-            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
-              <div style={{ display: 'inline-flex', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
-                {([['comprar', 'Comprar'], ['estoque', 'Estoque atual']] as const).map(([v, t]) => <button key={v} onClick={() => setVerGrade(v)}
-                  style={{ padding: '5px 12px', border: 'none', cursor: 'pointer', fontSize: 12.5, fontWeight: 600,
-                    background: verGrade === v ? '#6366f1' : 'transparent', color: verGrade === v ? '#fff' : 'var(--text-muted)' }}>{t}</button>)}</div>
-              <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{verGrade === 'comprar' ? 'Em cada casa, quanto comprar (mínimo da lente + o que vendeu − o que tem)' : 'O que tem hoje em cada casa'}</span>
-            </div>
-            {verGrade === 'comprar' ? <GradeCompra tipo={gr.grade.tipo} itens={gr.grade.itens as any} /> : <GradeEstoque tipo={gr.grade.tipo} estoque={gr.grade.estoque} />}</div>}
-          {aberto === gr.id && !gr.grade && <div style={{ padding: '0 0 8px 14px', maxHeight: 420, overflowY: 'auto' }}>
+          {aberto === gr.id && <div style={{ padding: '0 0 8px 14px', maxHeight: 420, overflowY: 'auto' }}>
             {gr.linhas.map((l, i) => <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '5px 0', borderTop: '1px solid var(--border)', fontSize: 13 }}>
               <span style={{ fontFamily: 'monospace' }}>{l.grau}</span>
               <span style={{ whiteSpace: 'nowrap' }}><span style={{ color: 'var(--text-muted)' }}>{l.info} · </span><b>comprar {l.comprar}</b></span></div>)}
           </div>}
         </div>)}
-      </div>
+      </div>}
     </div>
   );
 }
