@@ -17,6 +17,7 @@ import { GradeCompra, useBaseLab } from './lab/CompraGrandeTelas';
 import { type Grau, type Prod, casasDaGrade, chaveGrau } from './lab/compraGrande';
 import { LOJA_PRAZO_DIAS, planoLoja, planoUnico } from './lab/reposicao';
 import { useEstoqueUnico } from './lab/estoqueUnico';
+import { cssGrade, htmlGrade } from './lab/gradeImprimir';
 
 const MESES = 6;
 const R0 = (v: number) => (v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0, minimumFractionDigits: 0 });
@@ -27,7 +28,26 @@ const chave = (e: number, c: number, a: number, o: string) => `${(+e).toFixed(2)
 const VERMELHO = '#ef4444';
 
 type Linha = { grau: string; info: string; comprar: number };
-type Grupo = { id: string; nome: string; comprar: number; info?: string; linhas: Linha[]; grade?: { tipo: string; itens: (Grau & { comprar: number })[] } };
+type Grupo = { id: string; nome: string; comprar: number; info?: string; linhas: Linha[]; grade?: { tipo: string; itens: (Grau & { comprar: number })[]; estoque: Map<string, number> } };
+
+/** A planilha do estoque de hoje de uma lente (igual à tela Lentes por grau): vermelho = acabou. */
+function GradeEstoque({ tipo, estoque }: { tipo: string; estoque: Map<string, number> }) {
+  const th = { border: '1px solid var(--border)', padding: '4px 6px', fontSize: 11.5, background: 'var(--bg-input)', whiteSpace: 'nowrap' } as const;
+  const cel = (e: number, c: number, a: number, o: string) => { const v = estoque.get(chave(e, c, a, o)) ?? 0;
+    return <td key={o + a + c} style={{ border: '1px solid var(--border)', textAlign: 'center', padding: '4px 2px', minWidth: 34, fontWeight: 700,
+      background: v <= 0 ? 'rgba(239,68,68,.25)' : 'transparent' }}>{v}</td>; };
+  const ADDS = [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3], CILS = [0, -0.25, -0.5, -0.75, -1, -1.25, -1.5, -1.75, -2];
+  const fx = (de: number, ate: number) => { const r: number[] = []; const p = de <= ate ? 0.25 : -0.25; for (let v = de; p > 0 ? v <= ate + 1e-9 : v >= ate - 1e-9; v += p) r.push(Math.round(v * 100) / 100); return r; };
+  const legenda = <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}><span style={{ background: 'rgba(239,68,68,.25)', padding: '0 6px' }}>vermelho</span> = acabou</div>;
+  if (tipo === 'mf') return <div style={{ overflowX: 'auto' }}><table style={{ borderCollapse: 'collapse', fontSize: 12.5 }}>
+    <thead><tr><th style={th} rowSpan={2}>ESF</th>{ADDS.map(a => <th key={a} style={th} colSpan={2}>Adição {g2(a, false)}</th>)}</tr>
+      <tr>{ADDS.map(a => ['R', 'L'].map(o => <th key={a + o} style={th}>{o}</th>))}</tr></thead>
+    <tbody>{fx(0, 3).map(e => <tr key={e}><th style={th}>{g2(e)}</th>{ADDS.map(a => ['R', 'L'].map(o => cel(e, 0, a, o)))}</tr>)}</tbody></table>{legenda}</div>;
+  const tab = (t: string, esfs: number[]) => <div style={{ marginBottom: 12 }}><div style={{ fontWeight: 700, margin: '6px 0' }}>{t}</div>
+    <table style={{ borderCollapse: 'collapse', fontSize: 12.5 }}><thead><tr><th style={th}>ESF \ CIL</th>{CILS.map(c => <th key={c} style={th}>{g2(c)}</th>)}</tr></thead>
+    <tbody>{esfs.map(e => <tr key={e}><th style={th}>{g2(e)}</th>{CILS.map(c => cel(e, c, 0, ''))}</tr>)}</tbody></table></div>;
+  return <div style={{ overflowX: 'auto' }}>{tab('Esférico positivo (0,00 a +6,00)', fx(0, 6))}{tab('Esférico negativo (−0,25 a −6,00)', fx(-0.25, -6))}{legenda}</div>;
+}
 
 function periodo6() {
   const hoje = toLocalDateStr();
@@ -119,7 +139,9 @@ function useLab(ligado: boolean) {
       for (const c of casasDaGrade(p.tipo)) { const g = { product_id: p.product_id, ...c, loja: 0, casa: 0, geral: 0, p30: 0, p90: 0, p180: 0, p365: 0 };
         if (!tem.has(chaveGrau(g))) graus.push(g); }
       const linhas: Linha[] = [], itens: (Grau & { comprar: number })[] = [];
+      const estoque = new Map<string, number>();
       for (const g of graus) {
+        estoque.set(chave(g.esf, g.cil, g.adicao, g.olho), (estoque.get(chave(g.esf, g.cil, g.adicao, g.olho)) || 0) + g.geral);
         if (p.tipo === 'mf' && (!+g.adicao || !['R', 'L'].includes(g.olho))) continue;   // sem olho/adição não dá para comprar
         if (g.geral > 0 && !g.p180) { parados += g.geral; valorParado += g.geral * (custo.get(p.product_id) || 0); }
         const pl = planoUnico({ tipo: p.tipo, tem: g.geral, p30: g.p30, p90: g.p90, diasHist: base.diasHist, cobrirDias,
@@ -130,7 +152,7 @@ function useLab(ligado: boolean) {
         }
       }
       linhas.sort((a, b) => a.grau.localeCompare(b.grau, 'pt-BR', { numeric: true }));
-      return { id: p.product_id, nome: p.nome, comprar: linhas.reduce((a, l) => a + l.comprar, 0), linhas, grade: { tipo: p.tipo, itens } };
+      return { id: p.product_id, nome: p.nome, comprar: linhas.reduce((a, l) => a + l.comprar, 0), linhas, grade: { tipo: p.tipo, itens, estoque } };
     }).filter(g => g.linhas.length).sort((a, b) => a.nome.localeCompare(b.nome));
     return { grupos, previa: base.diasHist < 90, pedido: base.ajustes.data_pedido, parados, valorParado };
   }, [base, prods, custo]);
@@ -142,6 +164,7 @@ export default function ReporPage() {
   const [podeLab, setPodeLab] = useState(false);
   const [onde, setOnde] = useState<'loja' | 'lab'>('loja');
   const [aberto, setAberto] = useState<string | null>(null);
+  const [verGrade, setVerGrade] = useState<'comprar' | 'estoque'>('comprar');
   useEffect(() => {
     setPodeLab(false);
     if (!tenantId || !dono) return;
@@ -160,16 +183,25 @@ export default function ReporPage() {
   const itens = grupos.reduce((a, g) => a + (g.linhas.length || 1), 0);
   const pecas = grupos.reduce((a, g) => a + g.comprar, 0);
 
+  // 14/12/2026 (Carlos): o pedido em PDF no mesmo modelo da tela: cada lente com a planilha "Comprar" e a planilha
+  // "Estoque atual" (vermelho = acabou); os outros produtos numa lista no fim.
   const imprimir = () => {
     const hoje = toLocalDateStr();
     const titulo = junto ? 'Pedido de reposição' : `Pedido de reposição — ${onde === 'lab' ? 'Laboratório' : 'Loja'}`;
-    const body = `<h2>${titulo}</h2><div class="muted">${hoje.split('-').reverse().join('/')} · ${pecas} peças</div>
-      <table><thead><tr><th>Produto</th><th>Grau</th><th class="n">Comprar</th></tr></thead><tbody>
-      ${grupos.flatMap(g => g.linhas.length ? g.linhas.map(l => `<tr><td>${g.nome}</td><td>${l.grau}</td><td class="n"><b>${l.comprar}</b></td></tr>`)
-        : [`<tr><td>${g.nome}</td><td></td><td class="n"><b>${g.comprar}</b></td></tr>`]).join('')}</tbody></table>`;
+    const comGrade = grupos.filter(g => g.grade), semGrade = grupos.filter(g => !g.grade);
+    const k = (e: number, c: number, a: number, o: string) => chave(e, c, a, o);
+    const lentes = comGrade.map(g => {
+      const comp = new Map(g.grade!.itens.map(i => [k(i.esf, i.cil, i.adicao, i.olho), i.comprar]));
+      const fora = g.grade!.itens.filter(i => !casasDaGrade(g.grade!.tipo).some(c => k(c.esf, c.cil, c.adicao, c.olho) === k(i.esf, i.cil, i.adicao, i.olho)));
+      return htmlGrade(g.nome, g.grade!.tipo, `Comprar ${g.comprar}`, (e, c, a, o) => comp.get(k(e, c, a, o)) ?? null, { mostrarZero: false })
+        + (fora.length ? `<div class="muted">Fora da grade: ${fora.map(i => `${descGrau(g.grade!.tipo, i)}: ${i.comprar}`).join('; ')}</div>` : '')
+        + htmlGrade(g.nome, g.grade!.tipo, 'Estoque atual', (e, c, a, o) => g.grade!.estoque.get(k(e, c, a, o)) ?? 0, { zeroVermelho: true, mostrarZero: true });
+    }).join('');
+    const outros = semGrade.length ? `<div class="print-page"><h3>Outros produtos</h3><table><thead><tr><th>Produto</th><th>Situação</th><th>Comprar</th></tr></thead><tbody>
+      ${semGrade.map(g => `<tr><td style="text-align:left">${g.nome}</td><td>${g.info || ''}</td><td><b>${g.comprar}</b></td></tr>`).join('')}</tbody></table></div>` : '';
+    const body = `<h2>${titulo}</h2><div class="muted">${hoje.split('-').reverse().join('/')} · ${pecas} peças</div>${lentes}${outros}`;
     abrirDocumentoImprimivel({ title: titulo, filename: `reposicao_${junto ? 'geral' : onde}_${hoje}.pdf`, body, excel: { filename: `reposicao_${junto ? 'geral' : onde}_${hoje}.xlsx` },
-      css: `body{font-family:Arial,sans-serif;color:#000;font-size:13px} table{border-collapse:collapse;width:100%} th,td{border:1px solid #000;padding:3px 6px;text-align:left}
-        th{background:#eee} td.n,th.n{text-align:right} .muted{color:#555;margin-bottom:8px}` });
+      css: cssGrade('mf') + ` h2{margin:4px 0} h3{margin:10px 0 4px} .muted{color:#555;margin:4px 0 8px;font-size:12px}` });
   };
 
   const quadro = (titulo: string, valor: string, sub: string, cor?: string) =>
@@ -210,8 +242,14 @@ export default function ReporPage() {
               {gr.linhas.length > 0 && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}> {aberto === gr.id ? '▲' : 'ver ▼'}</span>}</span>
           </div>
           {aberto === gr.id && gr.grade && <div style={{ padding: '0 0 12px' }}>
-            <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 6 }}>Em cada casa, quanto comprar (mínimo da lente + o que vendeu − o que tem)</div>
-            <GradeCompra tipo={gr.grade.tipo} itens={gr.grade.itens as any} /></div>}
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
+              <div style={{ display: 'inline-flex', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
+                {([['comprar', 'Comprar'], ['estoque', 'Estoque atual']] as const).map(([v, t]) => <button key={v} onClick={() => setVerGrade(v)}
+                  style={{ padding: '5px 12px', border: 'none', cursor: 'pointer', fontSize: 12.5, fontWeight: 600,
+                    background: verGrade === v ? '#6366f1' : 'transparent', color: verGrade === v ? '#fff' : 'var(--text-muted)' }}>{t}</button>)}</div>
+              <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{verGrade === 'comprar' ? 'Em cada casa, quanto comprar (mínimo da lente + o que vendeu − o que tem)' : 'O que tem hoje em cada casa'}</span>
+            </div>
+            {verGrade === 'comprar' ? <GradeCompra tipo={gr.grade.tipo} itens={gr.grade.itens as any} /> : <GradeEstoque tipo={gr.grade.tipo} estoque={gr.grade.estoque} />}</div>}
           {aberto === gr.id && !gr.grade && <div style={{ padding: '0 0 8px 14px', maxHeight: 420, overflowY: 'auto' }}>
             {gr.linhas.map((l, i) => <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '5px 0', borderTop: '1px solid var(--border)', fontSize: 13 }}>
               <span style={{ fontFamily: 'monospace' }}>{l.grau}</span>
