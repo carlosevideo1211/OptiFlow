@@ -956,3 +956,6 @@ MRR (Ativos) corrigido de R$ 550,00 para R$ 770,00.
   cobranca_acordos.obs='lembrete_feirao' (1 vez); grava "[ultimo aviso do Feirão...]" em whatsapp_mensagens. Funcao
   PUBLICADA 14/12. Cron (migrations/20261214_feirao_ultimo_aviso_cron.sql, APLICADA): feirao-ultimo-aviso-15/16/17,
   15, 16 e 17/12 as 9h10 Manaus, 50 por dia (era 24/12; o Carlos pediu para adiantar). Simulacao 14/12: 132 candidatos, 124 receberiam. Depois de 31/12 nao manda.
+- TRAVA DO FIM DO FEIRAO (14/12, ok do Carlos): cobranca-acordo nao manda oferta depois de VALIDADE (2026-12-31) - no
+  lote diario (devolve feirao_acabou) e no ofertar de 1 cliente; o lembrete ja tinha a trava. PUBLICADA. Simulacao do lote
+  em 14/12: 0 candidatos novos (todos os clientes elegiveis ja receberam a oferta).

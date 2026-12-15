@@ -46,6 +46,7 @@ async function ofertar(tenant: string, customer: string, enviar: boolean, grupo:
   const params = [nome, `${loja}, no ${FEIRAO}`, "31/12", fmt(atualizado), fmt(Number(o.vista)), String(nE)];
   const resumo = { cliente: c.name, parcelas_vencidas: o.qtd, original, juros: o.juros, atualizado, vista: o.vista, ate_parcelas: nE };
   if (!enviar) return { simular: true, ...resumo, params };
+  if (new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10) > VALIDADE) return { erro: "o Feirão acabou em 31/12" };
   if (!o.qtd) return { erro: "cliente sem parcelas vencidas", ...resumo };
   if (c.whatsapp_opt_out) return { erro: "cliente pediu PARAR" };
   const fone = String(c.whatsapp || c.phone || "").replace(/\D/g, "");
@@ -138,6 +139,8 @@ serve(async (req) => {
       const hora = agora.getUTCHours(), domingo = agora.getUTCDay() === 0;
       const simular = u.searchParams.get("simular") === "1";
       if (!simular && (domingo || hora < 8 || hora >= 20)) return json({ ok: true, fora_do_horario: true, hora_manaus: hora });
+      // 14/12/2026 (Carlos): depois do fim do feirao nao manda mais oferta (o texto do modelo diz "Ate 31/12").
+      if (!simular && agora.toISOString().slice(0, 10) > VALIDADE) return json({ ok: true, feirao_acabou: true });
       const lojas = await db(`tenants?select=id,company_name,feirao_envio,feirao_por_dia&cobranca_nova=eq.true${tenant ? `&id=eq.${tenant}` : "&feirao_envio=neq.off"}`);
       const saida: unknown[] = [];
       for (const l of lojas || []) {
