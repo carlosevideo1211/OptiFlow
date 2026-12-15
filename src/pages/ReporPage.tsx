@@ -15,7 +15,7 @@ import { abrirDocumentoImprimivel } from '../utils/printDoc';
 import { toLocalDateStr } from './crediario/crediarioTypes';
 import { GradeCompra, useBaseLab } from './lab/CompraGrandeTelas';
 import { type Grau, type Prod, casasDaGrade, chaveGrau } from './lab/compraGrande';
-import { LOJA_PRAZO_DIAS, planoLoja, planoUnico } from './lab/reposicao';
+import { LOJA_PRAZO_DIAS, planoGiro, planoLoja } from './lab/reposicao';
 import { useEstoqueUnico } from './lab/estoqueUnico';
 import { cssGrade, htmlGrade } from './lab/gradeImprimir';
 
@@ -28,7 +28,7 @@ const chave = (e: number, c: number, a: number, o: string) => `${(+e).toFixed(2)
 const VERMELHO = '#ef4444';
 
 type Linha = { grau: string; info: string; comprar: number };
-type Grupo = { id: string; nome: string; comprar: number; info?: string; linhas: Linha[]; grade?: { tipo: string; itens: (Grau & { comprar: number })[]; estoque: Map<string, number> } };
+type Grupo = { id: string; nome: string; comprar: number; info?: string; linhas: Linha[]; naoComprar?: boolean; grade?: { tipo: string; itens: (Grau & { comprar: number })[]; estoque: Map<string, number> } };
 
 /** A planilha do estoque de hoje de uma lente (igual à tela Lentes por grau): vermelho = acabou. */
 function GradeEstoque({ tipo, estoque }: { tipo: string; estoque: Map<string, number> }) {
@@ -113,7 +113,11 @@ function useLoja(fora: Set<string> | null) {
 }
 
 /** Laboratório: a lista de compra para 1 mês (reposição), pela mesma conta da compra grande. */
-function useLab(ligado: boolean) {
+// 14/12/2026 (Carlos): todas as lentes entram na compra (pelo giro, só os graus que vendem). Para tirar uma da compra,
+// troque esta função (ex.: /foto/i.test(nome) deixava só a família Foto).
+export const compraLente = (_nome: string) => true;
+
+function useLab(ligado: boolean, dias: number) {
   const { tenantId } = useAuth();
   const [prods, setProds] = useState<Prod[]>([]);
   const [custo, setCusto] = useState<Map<string, number>>(new Map());
@@ -129,7 +133,6 @@ function useLab(ligado: boolean) {
   return useMemo(() => {
     if (!base) return null;
     // regra nova (11/12/2026): em cada casa, precisa ter = mínimo da lente + o que vende até a compra chegar (mês + entrega)
-    const cobrirDias = 30 + base.ajustes.entrega_dias;
     const minimo = base.minimo || { vs: 2, mf: 1 };
     let parados = 0, valorParado = 0;
     const grupos: Grupo[] = prods.map(p => {
@@ -138,24 +141,27 @@ function useLab(ligado: boolean) {
       const tem = new Set(graus.map(chaveGrau));
       for (const c of casasDaGrade(p.tipo)) { const g = { product_id: p.product_id, ...c, loja: 0, casa: 0, geral: 0, p30: 0, p90: 0, p180: 0, p365: 0 };
         if (!tem.has(chaveGrau(g))) graus.push(g); }
+      const compra = compraLente(p.nome);
       const linhas: Linha[] = [], itens: (Grau & { comprar: number })[] = [];
       const estoque = new Map<string, number>();
       for (const g of graus) {
         estoque.set(chave(g.esf, g.cil, g.adicao, g.olho), (estoque.get(chave(g.esf, g.cil, g.adicao, g.olho)) || 0) + g.geral);
         if (p.tipo === 'mf' && (!+g.adicao || !['R', 'L'].includes(g.olho))) continue;   // sem olho/adição não dá para comprar
         if (g.geral > 0 && !g.p180) { parados += g.geral; valorParado += g.geral * (custo.get(p.product_id) || 0); }
-        const pl = planoUnico({ tipo: p.tipo, tem: g.geral, p30: g.p30, p90: g.p90, diasHist: base.diasHist, cobrirDias,
-          minimo: naGrade.has(chaveGrau(g)) ? (p.tipo === 'mf' ? Number(minimo.mf || 0) : Number(minimo.vs || 0)) : 0 });
+        // compra pelo giro (14/12/2026): só grau da grade que vendeu; 1 par mínimo + o que sai em `dias` − o que tem
+        if (!compra || !naGrade.has(chaveGrau(g))) continue;
+        const mn = p.tipo === 'mf' ? Number(minimo.mf || 0) : Number(minimo.vs || 0);
+        const pl = planoGiro({ tem: g.geral, p90: g.p90, diasHist: base.diasHist, minimo: mn, dias });
         if (pl.comprar > 0) {
           itens.push({ ...g, comprar: pl.comprar });
-          linhas.push({ grau: descGrau(p.tipo, g), info: `tem ${Math.max(0, g.geral)} · mínimo ${pl.minimo}${pl.vende ? ` · vendeu ${pl.vende}` : ''}`, comprar: pl.comprar });
+          linhas.push({ grau: descGrau(p.tipo, g), info: `tem ${Math.max(0, g.geral)} · saiu ${g.p90} · mínimo ${mn}`, comprar: pl.comprar });
         }
       }
       linhas.sort((a, b) => a.grau.localeCompare(b.grau, 'pt-BR', { numeric: true }));
-      return { id: p.product_id, nome: p.nome, comprar: linhas.reduce((a, l) => a + l.comprar, 0), linhas, grade: { tipo: p.tipo, itens, estoque } };
+      return { id: p.product_id, nome: p.nome, comprar: linhas.reduce((a, l) => a + l.comprar, 0), linhas, naoComprar: !compra, grade: { tipo: p.tipo, itens, estoque } };
     }).sort((a, b) => a.nome.localeCompare(b.nome));   // 14/12: as 8 lentes sempre aparecem (botões), mesmo sem nada a comprar
     return { grupos, previa: base.diasHist < 90, pedido: base.ajustes.data_pedido, parados, valorParado };
-  }, [base, prods, custo]);
+  }, [base, prods, custo, dias]);
 }
 
 export default function ReporPage() {
@@ -174,7 +180,9 @@ export default function ReporPage() {
   const unico = useEstoqueUnico();
   const fora = useMemo(() => !unico.pronto ? null : unico.ligado ? unico.idsLab : new Set<string>(), [unico]);
   const loja = useLoja(fora);
-  const lab = useLab(podeLab || unico.ligado);
+  const [dias, setDias] = useState<number>(() => Number(localStorage.getItem('repor_dias')) || 30);
+  useEffect(() => { localStorage.setItem('repor_dias', String(dias)); }, [dias]);
+  const lab = useLab(podeLab || unico.ligado, dias);
   const junto = unico.ligado && podeLab;   // estoque único: uma lista só (lentes do estoque único + outros produtos)
   const atual = junto ? (lab && loja ? { grupos: [...lab.grupos, ...loja.grupos].sort((a, b) => a.nome.localeCompare(b.nome)) } : null)
     : onde === 'lab' ? lab : loja;
@@ -190,8 +198,8 @@ export default function ReporPage() {
   // "Estoque atual" (vermelho = acabou); os outros produtos numa lista no fim.
   const imprimir = (so?: Grupo) => {
     const hoje = toLocalDateStr();
-    const titulo = so ? `Reposição — ${so.nome}` : junto ? 'Pedido de reposição' : `Pedido de reposição — ${onde === 'lab' ? 'Laboratório' : 'Loja'}`;
-    const lista = so ? [so] : grupos.filter(g => g.comprar > 0 || g.grade);
+    const titulo = so ? `Reposição — ${so.nome}` : junto ? `Pedido de reposição — para ${dias} dias` : `Pedido de reposição — ${onde === 'lab' ? 'Laboratório' : 'Loja'}`;
+    const lista = so ? [so] : grupos.filter(g => g.comprar > 0 || (g.grade && !g.naoComprar));
     const comGrade = lista.filter(g => g.grade), semGrade = lista.filter(g => !g.grade);
     const pecasDoc = lista.reduce((a, g) => a + g.comprar, 0);
     const arq = so ? `reposicao_${so.nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_')}_${hoje}` : `reposicao_${junto ? 'geral' : onde}_${hoje}`;
@@ -199,7 +207,7 @@ export default function ReporPage() {
     const planilhas = comGrade.map(g => {
       const comp = new Map(g.grade!.itens.map(i => [k(i.esf, i.cil, i.adicao, i.olho), i.comprar]));
       const fora = g.grade!.itens.filter(i => !casasDaGrade(g.grade!.tipo).some(c => k(c.esf, c.cil, c.adicao, c.olho) === k(i.esf, i.cil, i.adicao, i.olho)));
-      return htmlGrade(g.nome, g.grade!.tipo, `Comprar ${g.comprar}`, (e, c, a, o) => comp.get(k(e, c, a, o)) ?? null, { mostrarZero: false })
+      return htmlGrade(g.nome, g.grade!.tipo, g.naoComprar ? 'Não comprar agora' : `Comprar ${g.comprar} — para ${dias} dias`, (e, c, a, o) => comp.get(k(e, c, a, o)) ?? null, { mostrarZero: false })
         + (fora.length ? `<div class="muted">Fora da grade: ${fora.map(i => `${descGrau(g.grade!.tipo, i)}: ${i.comprar}`).join('; ')}</div>` : '')
         + htmlGrade(g.nome, g.grade!.tipo, 'Estoque atual', (e, c, a, o) => g.grade!.estoque.get(k(e, c, a, o)) ?? 0, { zeroVermelho: true, mostrarZero: true });
     }).join('');
@@ -248,14 +256,19 @@ export default function ReporPage() {
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
           <b style={{ fontSize: 15 }}>{lenteSel.nome}</b>
-          <span style={{ fontSize: 13 }}>{lenteSel.comprar ? <>comprar <b>{lenteSel.comprar}</b> · {lenteSel.linhas.length} {lenteSel.linhas.length === 1 ? 'grau' : 'graus'}</> : <span style={{ color: 'var(--text-muted)' }}>nada para comprar</span>}</span>
+          <span style={{ fontSize: 13 }}>{lenteSel.naoComprar ? <span style={{ color: 'var(--text-muted)' }}>não comprar agora (só a família Foto)</span> : lenteSel.comprar ? <>comprar <b>{lenteSel.comprar}</b> · {lenteSel.linhas.length} {lenteSel.linhas.length === 1 ? 'grau' : 'graus'}</> : <span style={{ color: 'var(--text-muted)' }}>nada para comprar</span>}</span>
           <div style={{ display: 'inline-flex', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
             {([['comprar', 'Comprar'], ['estoque', 'Estoque atual']] as const).map(([v, t]) => <button key={v} onClick={() => setVerGrade(v)}
               style={{ padding: '5px 12px', border: 'none', cursor: 'pointer', fontSize: 12.5, fontWeight: 600,
                 background: verGrade === v ? '#6366f1' : 'transparent', color: verGrade === v ? '#fff' : 'var(--text-muted)' }}>{t}</button>)}</div>
+          {!lenteSel.naoComprar && verGrade === 'comprar' && <div style={{ display: 'inline-flex', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
+            {[30, 60, 90].map(d => <button key={d} onClick={() => setDias(d)} title={`Comprar para durar ${d} dias`}
+              style={{ padding: '5px 10px', border: 'none', cursor: 'pointer', fontSize: 12.5, fontWeight: 600,
+                background: dias === d ? '#6366f1' : 'transparent', color: dias === d ? '#fff' : 'var(--text-muted)' }}>{d} dias</button>)}</div>}
           <div style={{ flex: 1 }} />
           <button className="btn btn-secondary" onClick={() => imprimir(lenteSel)}>🖨️ Imprimir / baixar esta lente</button>
         </div>
+        {verGrade === 'comprar' && !lenteSel.naoComprar && <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 6 }}>Só os graus que vendem: 1 par + o que sai em {dias} dias − o que tem</div>}
         {verGrade === 'comprar' ? <GradeCompra tipo={lenteSel.grade!.tipo} itens={lenteSel.grade!.itens as any} /> : <GradeEstoque tipo={lenteSel.grade!.tipo} estoque={lenteSel.grade!.estoque} />}
       </div>}
       {outrosProd.length > 0 && <div className="card" style={{ padding: '4px 14px' }}>

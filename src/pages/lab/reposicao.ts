@@ -76,3 +76,17 @@ export function planoUnico(e: { tipo: string; tem: number; p30: number; p90: num
   comprar = par(e.tipo, comprar);
   return { minimo: e.minimo, vende, precisa, comprar };
 }
+
+// ---- Compra pelo giro (14/12/2026, Carlos: "Pode fazer") ----
+// Só os graus que VENDERAM entram: PRECISA TER = 1 par mínimo + o que o grau sai em N dias (30, 60 ou 90);
+// COMPRAR = precisa − tem. "Sai por mês" = o que saiu nos últimos 90 dias (ou desde o início, se menor) dividido pelos meses.
+// Grau que não vendeu não compra (nem para encher o mínimo).
+export type PlanoGiro = { porMes: number; vende: number; precisa: number; comprar: number };
+export function planoGiro(e: { tem: number; p90: number; diasHist: number; minimo: number; dias: number }): PlanoGiro {
+  if (!(e.p90 > 0)) return { porMes: 0, vende: 0, precisa: 0, comprar: 0 };
+  const meses = Math.min(Math.max(e.diasHist || 0, 30), 90) / 30;
+  const porMes = e.p90 / meses;
+  const vende = Math.ceil(porMes * e.dias / 30 - 1e-9);
+  const precisa = e.minimo + vende;
+  return { porMes, vende, precisa, comprar: Math.max(0, precisa - Math.max(0, e.tem)) };
+}

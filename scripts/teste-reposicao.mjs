@@ -1,5 +1,5 @@
 // Teste da reposição inteligente (src/pages/lab/reposicao.ts). Rodar: node scripts/teste-reposicao.mjs
-import { planoLoja, planoLab, mediaPesada, planoUnico } from '../src/pages/lab/reposicao.ts';
+import { planoLoja, planoLab, mediaPesada, planoUnico, planoGiro } from '../src/pages/lab/reposicao.ts';
 const ok = (c, m) => { if (!c) { console.error('FALHOU:', m); process.exit(1); } };
 ok(Math.abs(mediaPesada([0, 0, 0, 3, 3, 3]) - 2) < 1e-9, 'media pesada');
 let p = planoLoja({ tipo: 'mf', tem: 0, porMes: [1, 1, 0, 2, 1, 2] });
@@ -29,4 +29,11 @@ ok(U({ minimo: 0, tem: 0 }).comprar === 0, 'fora da grade sem venda não compra'
 let u = U({ diasHist: 120, p30: 3, p90: 6, tem: 0 });   // média (6+2)/3 = 2,67/mês -> 45 dias = 4 -> precisa 5
 ok(u.vende === 4 && u.comprar === 5, 'com histórico: ' + JSON.stringify(u));
 ok(U({ diasHist: 120, tem: 0 }).comprar === 1, 'com histórico e sem venda: só o mínimo');
+// compra pelo giro (14/12/2026)
+const G = (x) => planoGiro({ tem: 0, p90: 0, diasHist: 48, minimo: 1, dias: 30, ...x });
+ok(G({}).comprar === 0, 'giro: não vendeu, não compra (nem o mínimo)');
+ok(G({ p90: 1, tem: 3 }).comprar === 0, 'giro: tem o bastante');
+ok(G({ p90: 8 }).comprar === 1 + 5, 'giro 30d: 8 em 1,6 mês = 5/mês + mínimo 1: ' + JSON.stringify(G({ p90: 8 })));
+ok(G({ p90: 8, dias: 60 }).comprar === 11 && G({ p90: 8, dias: 90 }).comprar === 16, 'giro 60/90 dias');
+ok(G({ p90: 8, diasHist: 120 }).comprar === 1 + 3, 'giro: com 90+ dias divide por 3 meses');
 console.log('teste-reposicao: tudo certo ✓');
