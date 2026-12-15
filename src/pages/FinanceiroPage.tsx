@@ -6,17 +6,16 @@ import { supabase } from '../lib/supabase';
 import {
   TrendingUp, TrendingDown, DollarSign, Plus,
   Search, X, Save, Eye, Download, AlertTriangle,
-  CheckCircle, Clock, BarChart3, ArrowDownCircle,
-  ArrowUpCircle, Wallet, Calendar, Filter
+  CheckCircle, Clock, BarChart3, Wallet, Calendar, Filter
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { formatBRL } from '../types/index';
 import { norm } from '../utils/normalize';
 import { toLocalDateStr } from './crediario/crediarioTypes';
 import { fetchAllRows } from '../lib/fetchAll';
-import { AvisosPagar, ContasFixas, DespesaRapida, gerarContasFixas, useDespesasNovo } from './financeiro/DespesasNovo';
-import { avisosPagar, lerValor, RETIRADA } from './financeiro/despesas';
-import { ResultadoMes } from './financeiro/ResultadoTela';
+import { ContasFixas, DespesaRapida, gerarContasFixas, useDespesasNovo } from './financeiro/DespesasNovo';
+import { lerValor, RETIRADA } from './financeiro/despesas';
+import { diaManaus } from './financeiro/resultado';
 import { LerExtrato } from './financeiro/ExtratoTela';
 
 const CATEGORIAS_RECEITA = ['Venda','Crediário','Serviço','Outros'];
@@ -51,16 +50,25 @@ export default function FinanceiroPage() {
   const [loading, setLoading]     = useState(true);
   const [mais, setMais] = useState(false);
   const [lancar, setLancar] = useState(false);
-  const [tab, setTab]             = useState<'caixa'|'lancamentos'|'receber'|'pagar'|'fluxo'|'resumo'|'resultado'>('lancamentos');
+  const [tab, setTab]             = useState<'caixa'|'lancamentos'|'receber'|'pagar'|'resumo'>('lancamentos');
   // Visual novo: o Financeiro abre no Caixa do dia (Fase 5, 26/10/2026).
   useEffect(() => { if (visualNovo) setTab(t => t === 'lancamentos' ? 'caixa' : t); }, [visualNovo]);
-  // vindo do Início ("❤️ Saúde da empresa"): abre direto no Resultado
-  useEffect(() => { if (new URLSearchParams(window.location.search).get('aba') === 'resultado') setTab('resultado'); }, []);
+  // ?aba=pagar / ?aba=receber abre direto na lista (aviso "Ver contas" do Início); ?aba=resultado (link antigo) vai
+  // para a Saúde da loja, onde o Resultado do mês está agora
+  useEffect(() => {
+    const aba = new URLSearchParams(window.location.search).get('aba');
+    if (aba === 'pagar' || aba === 'receber') setTab(aba);
+    if (aba === 'resultado') window.location.replace('/saude');
+  }, []);
   const [typeFilter, setTypeFilter]   = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [search, setSearch]       = useState('');
-  const [dateFrom, setDateFrom]   = useState(toLocalDateStr().slice(0,8)+'01');
-  const [dateTo, setDateTo]       = useState(toLocalDateStr());
+  // Lançamentos: um mês por vez, com as setas ‹ › (14/12/2026)
+  const [mesLanc, setMesLanc]     = useState(toLocalDateStr().slice(0,7));
+  const dateFrom = mesLanc + '-01', dateTo = mesLanc + '-31';
+  const mudarMes = (n: number) => setMesLanc(m => { const d = new Date(+m.slice(0,4), +m.slice(5,7) - 1 + n, 1); return toLocalDateStr(d).slice(0,7); });
+  const nomeMesLanc = (m => m.charAt(0).toUpperCase() + m.slice(1))(new Date(mesLanc + '-15T12:00:00').toLocaleDateString('pt-BR', { month:'long', year:'numeric' }));
+  const [verFiltros, setVerFiltros] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [editType, setEditType]   = useState<'receita'|'despesa'>('receita');
   const [editing, setEditing]     = useState<Transaction | null>(null);
@@ -95,15 +103,11 @@ export default function FinanceiroPage() {
   const mesAtual = hoje.slice(0,7);
 
   // Stats
-  const receitasMes  = transactions.filter(t => t.type==='receita' && t.status==='pago' && t.paid_at?.startsWith(mesAtual)).reduce((s,t)=>s+t.amount,0);
+  const receitasMes  = transactions.filter(t => t.type==='receita' && t.status==='pago' && diaManaus(t.paid_at).startsWith(mesAtual)).reduce((s,t)=>s+t.amount,0);
   // Retirada do dono não é despesa da loja (fica à parte)
-  const despesasMes  = transactions.filter(t => t.type==='despesa' && t.status==='pago' && t.paid_at?.startsWith(mesAtual) && t.category!==RETIRADA).reduce((s,t)=>s+t.amount,0);
-  const retiradasMes = transactions.filter(t => t.type==='despesa' && t.status==='pago' && t.paid_at?.startsWith(mesAtual) && t.category===RETIRADA).reduce((s,t)=>s+t.amount,0);
-  const avisos = avisosPagar(transactions, hoje);
+  const despesasMes  = transactions.filter(t => t.type==='despesa' && t.status==='pago' && diaManaus(t.paid_at).startsWith(mesAtual) && t.category!==RETIRADA).reduce((s,t)=>s+t.amount,0);
+  const retiradasMes = transactions.filter(t => t.type==='despesa' && t.status==='pago' && diaManaus(t.paid_at).startsWith(mesAtual) && t.category===RETIRADA).reduce((s,t)=>s+t.amount,0);
   const saldoMes     = receitasMes - despesasMes - retiradasMes;   // o dinheiro que sobrou (a retirada também saiu do caixa)
-  const totalReceber = transactions.filter(t => t.type==='receita' && t.status==='pendente').reduce((s,t)=>s+t.amount,0);
-  const totalPagar   = transactions.filter(t => t.type==='despesa' && t.status==='pendente').reduce((s,t)=>s+t.amount,0);
-  const vencidas     = transactions.filter(t => t.status==='pendente' && t.due_date < hoje).length;
 
   const filtered = useMemo(() => {
     let list = transactions;
@@ -113,41 +117,38 @@ export default function FinanceiroPage() {
       const s = norm(search);
       list = list.filter(t => norm(t.description).includes(s) || norm(t.category).includes(s));
     }
-    if (dateFrom) list = list.filter(t => t.due_date >= dateFrom);
-    if (dateTo)   list = list.filter(t => t.due_date <= dateTo);
+    // com busca, procura em todos os meses; sem busca, só o mês escolhido nas setas
+    else list = list.filter(t => t.due_date >= dateFrom && t.due_date <= dateTo);
     return list;
   }, [transactions, typeFilter, statusFilter, search, dateFrom, dateTo]);
+  const vencidas = filtered.filter(t => t.status==='pendente' && t.due_date < hoje).length;
 
-  // Contas a receber
-  const contasReceber = useMemo(() =>
-    transactions.filter(t => t.type==='receita' && t.status==='pendente')
-      .sort((a,b) => a.due_date.localeCompare(b.due_date)),
-    [transactions]);
-
-  // Contas a pagar
-  const contasPagar = useMemo(() =>
-    transactions.filter(t => t.type==='despesa' && t.status==='pendente')
-      .sort((a,b) => a.due_date.localeCompare(b.due_date)),
-    [transactions]);
-
-  // Fluxo de caixa — agrupa por dia
-  const fluxoCaixa = useMemo(() => {
-    const dias: Record<string, { receitas: number; despesas: number; saldo: number; items: Transaction[] }> = {};
-    transactions.filter(t => t.status==='pago' && t.paid_at).forEach(t => {
-      const dia = t.paid_at!.slice(0,10);
-      if (!dias[dia]) dias[dia] = { receitas:0, despesas:0, saldo:0, items:[] };
-      if (t.type==='receita') dias[dia].receitas += t.amount;
-      else dias[dia].despesas += t.amount;
-      dias[dia].items.push(t);
-    });
-    Object.values(dias).forEach(d => d.saldo = d.receitas - d.despesas);
-    return Object.entries(dias).sort((a,b) => b[0].localeCompare(a[0]));
-  }, [transactions]);
+  // A receber / a pagar (14/12/2026): separados em atrasadas · deste mês · próximos meses · já pagas no mês.
+  // Os quadros de cima mostram "atrasadas + deste mês" (o que a pessoa precisa resolver agora).
+  const nomeMesAtual = new Date(hoje+'T12:00:00').toLocaleDateString('pt-BR', { month:'long' });
+  const fimMes = mesAtual + '-31';
+  const soma = (ls: Transaction[]) => Math.round(ls.reduce((s,t) => s + Number(t.amount||0), 0) * 100) / 100;
+  const separar = (tipo: 'receita'|'despesa') => {
+    const abertas = transactions.filter(t => t.type===tipo && t.status==='pendente')
+      .sort((a,b) => a.due_date.localeCompare(b.due_date));
+    return {
+      atrasadas: abertas.filter(t => t.due_date < hoje),
+      mes: abertas.filter(t => t.due_date >= hoje && t.due_date <= fimMes),
+      depois: abertas.filter(t => t.due_date > fimMes),
+      pagas: transactions.filter(t => t.type===tipo && t.status==='pago' && diaManaus(t.paid_at).startsWith(mesAtual))
+        .sort((a,b) => (b.paid_at||'').localeCompare(a.paid_at||'')),
+    };
+  };
+  const gReceber = useMemo(() => separar('receita'), [transactions, hoje]);
+  const gPagar   = useMemo(() => separar('despesa'), [transactions, hoje]);
+  // Qual quadro está aceso (null = uma parte aberta pelo "Mais opções")
+  const parte: 'dia'|'receber'|'pagar'|null = tab==='caixa' || tab==='lancamentos' ? 'dia' : tab==='receber' ? 'receber' : tab==='pagar' ? 'pagar' : null;
+  const [abertos, setAbertos] = useState<Record<string, boolean>>({});
 
   // Resumo por categoria
   const resumoCats = useMemo(() => {
     const cats: Record<string, { receita: number; despesa: number }> = {};
-    transactions.filter(t=>t.status==='pago'&&t.paid_at?.startsWith(mesAtual)).forEach(t => {
+    transactions.filter(t=>t.status==='pago'&&diaManaus(t.paid_at).startsWith(mesAtual)).forEach(t => {
       if (!cats[t.category]) cats[t.category] = { receita:0, despesa:0 };
       cats[t.category][t.type==='receita'?'receita':'despesa'] += t.amount;
     });
@@ -215,10 +216,10 @@ export default function FinanceiroPage() {
 
   const deleteTransaction = async (t: Transaction) => {
     if (t.crediario_parcela_id) { toast.error(AVISO_PARCELA, { duration: 7000 }); return; }
-    if (!confirm('Excluir lançamento "'+t.description+'"?' + (t.conta_fixa_id ? '\n\nÉ de uma conta fixa: ela volta a aparecer. Se não vai mais pagar, pause a conta em Contas a Pagar → Contas fixas.' : ''))) return;
+    if (!confirm('Excluir lançamento "'+t.description+'"?' + (t.conta_fixa_id ? '\n\nÉ de uma conta fixa: ela volta a aparecer. Se não vai mais pagar, exclua ou pause a conta em A pagar → Contas fixas.' : ''))) return;
     const { error } = await supabase.from('financial_transactions').delete().eq('id', t.id).eq('tenant_id', tenantId);
     if (error) { toast.error('Erro ao excluir: ' + error.message); return; }
-    toast.success('Excluído'); load();
+    toast.success('Excluído'); setShowModal(false); load();
   };
 
   const exportCSV = () => {
@@ -249,53 +250,32 @@ export default function FinanceiroPage() {
       <button onClick={()=>toggleStatus(t)}
         style={{ display:'inline-flex', alignItems:'center', gap:5, fontSize:12,
           fontWeight:600, padding:'4px 12px', borderRadius:20, border:'none', cursor:'pointer',
-          background: isPago?'rgba(34,197,94,.15)':isVencida?'rgba(248,113,113,.15)':'rgba(245,158,11,.15)',
-          color: isPago?'#22c55e':isVencida?'#f87171':'#f59e0b' }}>
+          // cor só para problema (vencida); pago e em aberto ficam neutros
+          background: isVencida?'rgba(248,113,113,.15)':'rgba(255,255,255,.06)',
+          color: isVencida?'#f87171':'var(--text-muted)' }}>
         {isPago ? <CheckCircle size={12}/> : isVencida ? <AlertTriangle size={12}/> : <Clock size={12}/>}
         {isPago ? 'Pago' : isVencida ? 'Vencida' : 'Pendente'}
       </button>
     );
   };
 
+  // 14/12/2026: 4 colunas; tocar na linha abre o lançamento (lá dentro tem Salvar e Excluir)
   const TRow = ({ t }: { t: Transaction }) => {
     const isReceita = t.type==='receita';
     const isVencida = t.status!=='pago' && t.due_date < hoje;
     return (
-      <tr key={t.id}>
+      <tr key={t.id} onClick={()=>openEdit(t)} style={{ cursor:'pointer' }} title="Ver ou mudar">
         <td>
-          <span style={{ display:'inline-flex', alignItems:'center', gap:5, fontSize:12,
-            fontWeight:600, padding:'3px 10px', borderRadius:20,
-            background: isReceita?'rgba(34,197,94,.12)':'rgba(248,113,113,.12)',
-            color: isReceita?'#22c55e':'#f87171' }}>
-            {isReceita ? <TrendingUp size={12}/> : <TrendingDown size={12}/>}
-            {isReceita ? 'Receita' : 'Despesa'}
-          </span>
+          <div style={{ fontWeight:500 }}>{t.description}</div>
+          <div style={{ fontSize:11.5, color:'var(--text-muted)' }}>{t.category}</div>
         </td>
-        <td style={{ fontWeight:500 }}>
-          {t.description}
-          {t.origin && t.origin !== 'manual' && (
-            <span style={{ fontSize:10, marginLeft:6, padding:'2px 6px', borderRadius:8,
-              background:'rgba(99,102,241,.15)', color:'#6366f1' }}>
-              {t.origin}
-            </span>
-          )}
+        <td style={{ fontWeight:700, whiteSpace:'nowrap' }}>
+          {isReceita?'+ ':'− '}{formatBRL(t.amount)}
         </td>
-        <td><span style={{ fontSize:12, padding:'2px 8px', borderRadius:12,
-          background:'rgba(99,102,241,.12)', color:'#6366f1' }}>{t.category}</span></td>
-        <td style={{ fontWeight:700, color: isReceita?'#22c55e':'#f87171' }}>
-          {isReceita?'+':'-'}{formatBRL(t.amount)}
-        </td>
-        <td style={{ fontSize:13, color: isVencida?'#f87171':'var(--text)' }}>
-          {isVencida && '⚠️ '}
+        <td style={{ fontSize:13, color: isVencida?'#ef4444':'var(--text)', whiteSpace:'nowrap' }}>
           {new Date(t.due_date+'T00:00:00').toLocaleDateString('pt-BR')}
         </td>
-        <td><StatusBadge t={t} /></td>
-        <td>
-          <div style={{ display:'flex', gap:5 }}>
-            <IconBtn onClick={()=>openEdit(t)} title="Editar" color="#6366f1"><Eye size={14}/></IconBtn>
-            <IconBtn onClick={()=>deleteTransaction(t)} title="Excluir" color="#f87171"><X size={14}/></IconBtn>
-          </div>
-        </td>
+        <td onClick={e => e.stopPropagation()}><StatusBadge t={t} /></td>
       </tr>
     );
   };
@@ -313,6 +293,9 @@ export default function FinanceiroPage() {
           <div style={{ position:'relative' }}>
             <button className="btn btn-secondary" onClick={() => { setMais(!mais); setLancar(false); }}>Mais opções ▾</button>
             {mais && <div className="card" style={{ position:'absolute', left:0, top:'110%', zIndex:30, padding:6, minWidth:190, display:'flex', flexDirection:'column', gap:4 }}>
+              {/* 14/12/2026: o Fluxo de caixa saiu (o Caixa do dia e os Lançamentos por mês mostram o mesmo) e o
+                  Resultado do mês foi para a aba "Saúde da loja". O resumo por categoria fica guardado aqui. */}
+              <button className="btn btn-secondary" onClick={() => { setMais(false); setTab('resumo'); }}>📂 Resumo por categoria</button>
               {ligado && <button className="btn btn-secondary" onClick={() => { setMais(false); setExtrato(true); }}>🏦 Ler extrato</button>}
               <button className="btn btn-secondary" onClick={() => { setMais(false); exportCSV(); }}><Download size={15}/> Exportar</button>
               {ligado && <button className="btn btn-secondary" onClick={() => { setMais(false); openNew('despesa'); }}>📝 Despesa detalhada</button>}
@@ -328,72 +311,75 @@ export default function FinanceiroPage() {
         </div>
       </div>
 
-      {/* Quadros: só os que ajudam a decidir; cor só quando é problema */}
-      <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))', gap:12, marginBottom:20 }}>
+      {/* 14/12/2026 (pedido do Carlos: "organizar da forma que eu entenda"): os 3 quadros SÃO o menu.
+          Tocou no quadro, abre a parte dele embaixo. Sem abas nem botõezinhos. Cor só quando é problema. */}
+      <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(200px,1fr))', gap:12, marginBottom:20 }}>
         {[
-          { val:formatBRL(saldoMes), label:'Saldo do mês', sub:`entrou ${formatBRL(receitasMes)} · saiu ${formatBRL(despesasMes)}`, ruim:saldoMes<0 },
-          { val:formatBRL(totalReceber), label:'A receber', sub:'', ruim:false },
-          { val:formatBRL(totalPagar), label:'A pagar', ruim:ligado && avisos.atrasadas.length>0,
-            sub: ligado ? `esta semana ${formatBRL(avisos.valorSemana)}${avisos.atrasadas.length?` · ${avisos.atrasadas.length} atrasada${avisos.atrasadas.length>1?'s':''}`:''}` : '' },
-          ...(ligado ? [{ val:formatBRL(retiradasMes), label:'Retiradas do mês (você)', sub:'', ruim:false }] : []),
-        ].map((c,i) => (
-          <div key={i} className="card" style={{ padding:'14px 16px', borderTop: c.ruim ? '3px solid #ef4444' : undefined }}>
-            <div style={{ fontSize:12.5, color:'var(--text-muted)' }}>{c.label}</div>
-            <div style={{ fontSize:18, fontWeight:700, color: c.ruim ? '#ef4444' : undefined }}>{c.val}</div>
-            {c.sub && <div style={{ fontSize:11.5, color: c.ruim ? '#ef4444' : 'var(--text-muted)', marginTop:2 }}>{c.sub}</div>}
-          </div>
-        ))}
+          { k:'dia', ir:(visualNovo ? 'caixa' : 'lancamentos'), val:formatBRL(saldoMes), label:'Saldo do mês',
+            sub:`entrou ${formatBRL(receitasMes)} · saiu ${formatBRL(despesasMes + retiradasMes)}`, ruim:saldoMes<0 },
+          { k:'receber', ir:'receber', val:formatBRL(soma(gReceber.atrasadas) + soma(gReceber.mes)), label:`A receber em ${nomeMesAtual}`,
+            sub: gReceber.atrasadas.length ? `${formatBRL(soma(gReceber.atrasadas))} atrasado` : '', ruim:gReceber.atrasadas.length>0 },
+          { k:'pagar', ir:'pagar', val:formatBRL(soma(gPagar.atrasadas) + soma(gPagar.mes)), label:`A pagar em ${nomeMesAtual}`,
+            sub: gPagar.atrasadas.length ? `${gPagar.atrasadas.length} conta${gPagar.atrasadas.length>1?'s':''} atrasada${gPagar.atrasadas.length>1?'s':''}` : '',
+            ruim:gPagar.atrasadas.length>0 },
+        ].map(c => {
+          const sel = parte === c.k;
+          return (
+            <button key={c.k} className="card" onClick={() => setTab(c.ir as any)}
+              style={{ padding:'14px 16px', textAlign:'left', cursor:'pointer', color:'inherit', font:'inherit',
+                border: sel ? '2px solid #6366f1' : undefined, opacity: sel || !parte ? 1 : .75 }}>
+              <div style={{ fontSize:12.5, color:'var(--text-muted)' }}>{c.label}</div>
+              <div style={{ fontSize:20, fontWeight:700, color: c.ruim && c.k==='dia' ? '#ef4444' : undefined }}>{c.val}</div>
+              {c.sub && <div style={{ fontSize:11.5, color: c.ruim ? '#ef4444' : 'var(--text-muted)', marginTop:2 }}>{c.sub}</div>}
+            </button>
+          );
+        })}
       </div>
 
-      {/* 4 abas; dentro de cada uma, as partes em botõezinhos */}
-      {(() => {
-        const grupos = [
-          { k:'dia', l:'🧾 Dia a dia', partes:[...(visualNovo ? [{k:'caixa', l:'Caixa do dia'}] : []), {k:'lancamentos', l:'Lançamentos'}] },
-          { k:'rp', l:'📤 Receber e pagar', partes:[{k:'receber', l:'A receber'}, {k:'pagar', l:'A pagar'}] },
-          { k:'fluxo', l:'💰 Fluxo de caixa', partes:[{k:'fluxo', l:'Fluxo de caixa'}] },
-          { k:'res', l:'📊 Resultado', partes:[...(dono && ligado ? [{k:'resultado', l:'Resultado do mês'}] : []), {k:'resumo', l:'Resumo'}] },
-        ];
-        const atual = grupos.find(g => g.partes.some(p => p.k === tab)) || grupos[0];
-        return <>
-          <div style={{ display:'flex', gap:4, marginBottom:12, borderBottom:'1px solid var(--border)', flexWrap:'wrap' }}>
-            {grupos.map(g => (
-              <button key={g.k} onClick={() => setTab(g.partes[0].k as any)}
-                style={{ padding:'10px 18px', background:'none', border:'none', cursor:'pointer', fontSize:13, fontWeight:600,
-                  color: atual.k===g.k ? '#6366f1' : 'var(--text-muted)',
-                  borderBottom: atual.k===g.k ? '2px solid #6366f1' : '2px solid transparent', whiteSpace:'nowrap' }}>
-                {g.l}
-              </button>
-            ))}
-          </div>
-          {atual.partes.length > 1 && <div style={{ display:'flex', gap:6, marginBottom:16, flexWrap:'wrap' }}>
-            {atual.partes.map(p => <button key={p.k} className={tab===p.k ? 'btn btn-primary' : 'btn btn-secondary'}
-              style={{ padding:'4px 12px', fontSize:12.5 }} onClick={() => setTab(p.k as any)}>{p.l}</button>)}
-          </div>}
-        </>;
-      })()}
+      {/* Dia a dia: só quando há o Caixa do dia é que aparecem os dois botõezinhos */}
+      {parte === 'dia' && visualNovo && <div style={{ display:'flex', gap:6, marginBottom:16, flexWrap:'wrap' }}>
+        {[{k:'caixa', l:'Caixa do dia'}, {k:'lancamentos', l:'Todos os lançamentos'}].map(p =>
+          <button key={p.k} className={tab===p.k ? 'btn btn-primary' : 'btn btn-secondary'}
+            style={{ padding:'4px 12px', fontSize:12.5 }} onClick={() => setTab(p.k as any)}>{p.l}</button>)}
+      </div>}
+      {/* Partes guardadas em "Mais opções": um título e o jeito de voltar */}
+      {!parte && <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:14 }}>
+        <h3 style={{ fontSize:16, fontWeight:700, margin:0 }}>
+          📂 Resumo por categoria</h3>
+        <button className="btn btn-secondary" style={{ padding:'4px 12px', fontSize:12.5 }}
+          onClick={() => setTab(visualNovo ? 'caixa' : 'lancamentos')}>✕ Fechar</button>
+      </div>}
 
       {tab === 'caixa' && <CaixaDoDia onMudou={load} />}
 
       {/* ── LANÇAMENTOS ── */}
       {tab === 'lancamentos' && (<>
-        <div style={{ display:'flex', gap:10, marginBottom:20, flexWrap:'wrap' }}>
+        {/* 14/12/2026: só a busca e as setas do mês à vista; tipo e situação ficam em "Filtros" */}
+        <div style={{ display:'flex', gap:10, marginBottom:verFiltros ? 10 : 20, flexWrap:'wrap', alignItems:'center' }}>
           <div className="search-bar" style={{ flex:1, minWidth:200 }}>
             <Search size={15}/>
-            <input className="form-input" placeholder="Buscar descrição ou categoria..." value={search} onChange={e=>setSearch(e.target.value)}/>
+            <input className="form-input" placeholder="Buscar em todos os meses..." value={search} onChange={e=>setSearch(e.target.value)}/>
           </div>
-          <select className="form-input" style={{ width:150 }} value={typeFilter} onChange={e=>setTypeFilter(e.target.value)}>
-            <option value="">Todos os Tipos</option>
-            <option value="receita">✅ Receitas</option>
-            <option value="despesa">❌ Despesas</option>
-          </select>
-          <select className="form-input" style={{ width:150 }} value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}>
-            <option value="">Todos Status</option>
-            <option value="pendente">⏳ Pendente</option>
-            <option value="pago">✅ Pago</option>
-          </select>
-          <input className="form-input" type="date" style={{ width:145 }} value={dateFrom} onChange={e=>setDateFrom(e.target.value)}/>
-          <input className="form-input" type="date" style={{ width:145 }} value={dateTo} onChange={e=>setDateTo(e.target.value)}/>
+          {!search.trim() && <div style={{ display:'flex', gap:6, alignItems:'center' }}>
+            <button className="btn btn-secondary" style={{ padding:'6px 12px' }} onClick={() => mudarMes(-1)}>‹</button>
+            <b style={{ minWidth:130, textAlign:'center', fontSize:14 }}>{nomeMesLanc}</b>
+            <button className="btn btn-secondary" style={{ padding:'6px 12px' }} onClick={() => mudarMes(1)}>›</button>
+          </div>}
+          <button className="btn btn-secondary" onClick={() => setVerFiltros(!verFiltros)}>
+            Filtros{typeFilter || statusFilter ? ' •' : ''} ▾</button>
         </div>
+        {verFiltros && <div style={{ display:'flex', gap:10, marginBottom:20, flexWrap:'wrap' }}>
+          <select className="form-input" style={{ width:170 }} value={typeFilter} onChange={e=>setTypeFilter(e.target.value)}>
+            <option value="">Entradas e saídas</option>
+            <option value="receita">Só entradas</option>
+            <option value="despesa">Só saídas</option>
+          </select>
+          <select className="form-input" style={{ width:170 }} value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}>
+            <option value="">Pagas e em aberto</option>
+            <option value="pendente">Só em aberto</option>
+            <option value="pago">Só pagas</option>
+          </select>
+        </div>}
 
         {loading ? <div className="empty-state"><p>Carregando...</p></div> :
          filtered.length === 0 ? (
@@ -410,14 +396,14 @@ export default function FinanceiroPage() {
             <div className="table-wrap">
               <table>
                 <thead>
-                  <tr><th>Tipo</th><th>Descrição</th><th>Categoria</th><th>Valor</th><th>Vencimento</th><th>Status</th><th>Ações</th></tr>
+                  <tr><th>Descrição</th><th>Valor</th><th>Vencimento</th><th>Situação</th></tr>
                 </thead>
                 <tbody>{filtered.map(t => <TRow key={t.id} t={t}/>)}</tbody>
               </table>
             </div>
             <div style={{ padding:'10px 16px', fontSize:13, color:'var(--text-muted)', borderTop:'1px solid var(--border)',
               display:'flex', justifyContent:'space-between' }}>
-              <span>{filtered.length} lançamento(s) · {vencidas > 0 && <span style={{color:'#f87171'}}>⚠️ {vencidas} vencido(s)</span>}</span>
+              <span>{filtered.length} lançamento(s){vencidas > 0 && <span style={{color:'#f87171'}}> · ⚠️ {vencidas} vencido(s)</span>}</span>
               <span>
                 Receitas: <strong style={{ color:'#22c55e' }}>{formatBRL(filtered.filter(t=>t.type==='receita').reduce((s,t)=>s+t.amount,0))}</strong>
                 {' · '}
@@ -428,204 +414,77 @@ export default function FinanceiroPage() {
          )}
       </>)}
 
-      {/* ── CONTAS A RECEBER ── */}
-      {tab === 'receber' && (
-        <div>
-          <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:16 }}>
-            <div style={{ fontSize:14, color:'var(--text-muted)' }}>
-              {contasReceber.length} conta(s) pendente(s) · Total: <strong style={{color:'#22c55e'}}>{formatBRL(totalReceber)}</strong>
-            </div>
-            <button className="btn btn-primary" onClick={()=>openNew('receita')}><Plus size={15}/> Nova Receita</button>
-          </div>
-          {contasReceber.length === 0 ? (
-            <div className="empty-state">
-              <div className="empty-icon"><ArrowDownCircle size={40}/></div>
-              <h3>Nenhuma conta a receber.</h3>
-            </div>
-          ) : (
-            <div className="card">
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr><th>Descrição</th><th>Categoria</th><th>Valor</th><th>Vencimento</th><th>Origem</th><th>Ações</th></tr>
-                  </thead>
-                  <tbody>
-                    {contasReceber.map(t => {
-                      const isVencida = t.due_date < hoje;
-                      return (
-                        <tr key={t.id}>
-                          <td style={{ fontWeight:500 }}>{t.description}</td>
-                          <td><span style={{ fontSize:12, padding:'2px 8px', borderRadius:12, background:'rgba(34,197,94,.12)', color:'#22c55e' }}>{t.category}</span></td>
-                          <td style={{ fontWeight:700, color:'#22c55e' }}>+{formatBRL(t.amount)}</td>
-                          <td style={{ fontSize:13, color:isVencida?'#f87171':'var(--text)' }}>
-                            {isVencida && '⚠️ '}{new Date(t.due_date+'T00:00:00').toLocaleDateString('pt-BR')}
-                          </td>
-                          <td>
-                            {t.origin && t.origin !== 'manual' ? (
-                              <span style={{ fontSize:11, padding:'2px 8px', borderRadius:8, background:'rgba(99,102,241,.15)', color:'#6366f1' }}>{t.origin}</span>
-                            ) : <span style={{ fontSize:11, color:'var(--text-muted)' }}>Manual</span>}
-                          </td>
-                          <td>
-                            <div style={{ display:'flex', gap:5 }}>
-                              <button onClick={()=>toggleStatus(t)}
-                                style={{ fontSize:12, padding:'4px 12px', borderRadius:20, border:'none', cursor:'pointer',
-                                  background:'rgba(34,197,94,.15)', color:'#22c55e', fontWeight:600, display:'flex', alignItems:'center', gap:4 }}>
-                                <CheckCircle size={12}/> Recebido
-                              </button>
-                              <IconBtn onClick={()=>deleteTransaction(t)} title="Excluir" color="#f87171"><X size={14}/></IconBtn>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+      {/* ── A RECEBER e A PAGAR (14/12/2026): uma lista só, sem tabela; o que falta resolver em cima,
+           o resto em linhas fechadas que abrem ao tocar ── */}
+      {(tab === 'receber' || tab === 'pagar') && (() => {
+        const receber = tab === 'receber';
+        const g = receber ? gReceber : gPagar;
+        const LIMITE = 100;
+        const dataBR = (iso: string) => iso.slice(8,10) + '/' + iso.slice(5,7);
+        const dias = (iso: string) => Math.round((Date.parse(iso+'T12:00:00') - Date.parse(hoje+'T12:00:00')) / 864e5);
+        const quando = (t: Transaction) => {
+          if (t.status === 'pago') return (receber ? 'recebido em ' : 'pago em ') + dataBR(diaManaus(t.paid_at));
+          const d = dias(t.due_date);
+          if (d < 0) return `venceu ${dataBR(t.due_date)} · há ${-d} dia${d<-1?'s':''}`;
+          if (d === 0) return 'vence hoje';
+          if (d === 1) return 'vence amanhã';
+          return `vence ${dataBR(t.due_date)}` + (d <= 7 ? ` · daqui a ${d} dias` : '');
+        };
+        const linha = (t: Transaction) => {
+          const atrasada = t.status !== 'pago' && t.due_date < hoje;
+          return (
+            <div key={t.id} style={{ display:'flex', justifyContent:'space-between', alignItems:'center', gap:10,
+              padding:'10px 0', borderTop:'1px solid var(--border)' }}>
+              <div style={{ minWidth:0, cursor:'pointer' }} onClick={() => openEdit(t)} title="Ver ou mudar">
+                <div style={{ fontWeight:600, fontSize:14 }}>{t.description}</div>
+                <div style={{ fontSize:12.5, color: atrasada ? '#ef4444' : 'var(--text-muted)' }}>{quando(t)}</div>
+              </div>
+              <div style={{ display:'flex', gap:10, alignItems:'center', whiteSpace:'nowrap' }}>
+                <b style={{ fontSize:14 }}>{formatBRL(t.amount)}</b>
+                {t.status !== 'pago' && (t.crediario_parcela_id
+                  ? <span style={{ fontSize:12, color:'var(--text-muted)' }}>baixa no Crediário</span>
+                  : <button className="btn btn-secondary" style={{ padding:'4px 12px', fontSize:13 }} onClick={() => toggleStatus(t)}>
+                      ✓ {receber ? 'Recebi' : 'Paguei'}</button>)}
               </div>
             </div>
-          )}
-        </div>
-      )}
-
-      {/* ── CONTAS A PAGAR ── */}
-      {tab === 'pagar' && (
-        <div>
-          <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:16 }}>
-            <div style={{ fontSize:14, color:'var(--text-muted)' }}>
-              {contasPagar.length} conta(s) pendente(s) · Total: <strong style={{color:'#f87171'}}>{formatBRL(totalPagar)}</strong>
+          );
+        };
+        const secao = (chave: string, titulo: string, lista: Transaction[], abertoPadrao: boolean, vermelho = false) => {
+          if (!lista.length) return null;
+          const k = tab + ':' + chave;
+          const aberto = abertos[k] ?? abertoPadrao;
+          return (
+            <div key={k}>
+              <button onClick={() => setAbertos(a => ({ ...a, [k]: !aberto }))}
+                style={{ width:'100%', display:'flex', justifyContent:'space-between', gap:8, background:'none', border:'none',
+                  borderTop:'1px solid var(--border)', padding:'12px 0', cursor:'pointer', fontSize:13.5, fontWeight:600,
+                  color: vermelho ? '#ef4444' : 'var(--text-muted)' }}>
+                <span>{aberto ? '▾' : '▸'} {titulo} · {lista.length}</span><span>{formatBRL(soma(lista))}</span>
+              </button>
+              {aberto && lista.slice(0, LIMITE).map(linha)}
+              {aberto && lista.length > LIMITE && <div style={{ fontSize:12.5, color:'var(--text-muted)', padding:'8px 0' }}>
+                Mostrando {LIMITE} de {lista.length}. Os outros estão em Dia a dia → Todos os lançamentos.</div>}
             </div>
-            <button className="btn btn-secondary" style={{ color:'#f87171', borderColor:'rgba(248,113,113,.3)' }}
-              onClick={()=>ligado ? setRapida(true) : openNew('despesa')}><Plus size={15}/> Nova Despesa</button>
+          );
+        };
+        return (
+          <div>
+            <div className="card" style={{ padding:'4px 18px 6px' }}>
+              {loading ? <div style={{ padding:'14px 0', color:'var(--text-muted)' }}>Carregando...</div> : <>
+                {secao('atrasadas', 'Atrasadas', g.atrasadas, g.atrasadas.length <= 10, true)}
+                {secao('mes', receber ? `Para receber em ${nomeMesAtual}` : `Vencem em ${nomeMesAtual}`, g.mes, true)}
+                {!g.atrasadas.length && !g.mes.length && <div style={{ padding:'14px 0', fontSize:14, color:'var(--text-muted)' }}>
+                  {receber ? `Nada para receber até o fim de ${nomeMesAtual}.` : `Nenhuma conta para pagar até o fim de ${nomeMesAtual}. ✓`}</div>}
+                {secao('depois', 'Próximos meses', g.depois, false)}
+                {secao('pagas', receber ? `Já recebido em ${nomeMesAtual}` : `Já pagas em ${nomeMesAtual}`, g.pagas, false)}
+              </>}
+            </div>
+            {!receber && ligado && <ContasFixas aoMudar={() => { if (tenantId) gerarContasFixas(tenantId).then(() => load()); }} />}
           </div>
-          {ligado && <AvisosPagar lancs={transactions} />}
-          {contasPagar.length === 0 ? (
-            <div className="empty-state">
-              <div className="empty-icon"><ArrowUpCircle size={40}/></div>
-              <h3>Nenhuma conta a pagar.</h3>
-            </div>
-          ) : (
-            <div className="card">
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr><th>Descrição</th><th>Categoria</th><th>Valor</th><th>Vencimento</th><th>Origem</th><th>Ações</th></tr>
-                  </thead>
-                  <tbody>
-                    {contasPagar.map(t => {
-                      const isVencida = t.due_date < hoje;
-                      return (
-                        <tr key={t.id}>
-                          <td style={{ fontWeight:500 }}>{t.description}</td>
-                          <td><span style={{ fontSize:12, padding:'2px 8px', borderRadius:12, background:'rgba(248,113,113,.12)', color:'#f87171' }}>{t.category}</span></td>
-                          <td style={{ fontWeight:700, color:'#f87171' }}>-{formatBRL(t.amount)}</td>
-                          <td style={{ fontSize:13, color:isVencida?'#f87171':'var(--text)' }}>
-                            {isVencida && '⚠️ '}{new Date(t.due_date+'T00:00:00').toLocaleDateString('pt-BR')}
-                          </td>
-                          <td>
-                            {t.origin && t.origin !== 'manual' ? (
-                              <span style={{ fontSize:11, padding:'2px 8px', borderRadius:8, background:'rgba(99,102,241,.15)', color:'#6366f1' }}>{t.origin}</span>
-                            ) : <span style={{ fontSize:11, color:'var(--text-muted)' }}>Manual</span>}
-                          </td>
-                          <td>
-                            <div style={{ display:'flex', gap:5 }}>
-                              <button onClick={()=>toggleStatus(t)}
-                                style={{ fontSize:12, padding:'4px 12px', borderRadius:20, border:'none', cursor:'pointer',
-                                  background:'rgba(34,197,94,.15)', color:'#22c55e', fontWeight:600, display:'flex', alignItems:'center', gap:4 }}>
-                                <CheckCircle size={12}/> Pago
-                              </button>
-                              <IconBtn onClick={()=>openEdit(t)} title="Editar" color="#6366f1"><Eye size={14}/></IconBtn>
-                              <IconBtn onClick={()=>deleteTransaction(t)} title="Excluir" color="#f87171"><X size={14}/></IconBtn>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-          {ligado && <ContasFixas aoMudar={() => { if (tenantId) gerarContasFixas(tenantId).then(() => load()); }} />}
-        </div>
-      )}
+        );
+      })()}
       {extrato && <LerExtrato aoFechar={() => setExtrato(false)} aoLancar={load} />}
       {rapida && <DespesaRapida aoFechar={() => setRapida(false)} aoSalvar={() => { setRapida(false); load(); }} />}
-
-      {/* ── FLUXO DE CAIXA ── */}
-      {tab === 'fluxo' && (
-        <div>
-          {fluxoCaixa.length === 0 ? (
-            <div className="empty-state">
-              <div className="empty-icon"><Wallet size={40}/></div>
-              <h3>Nenhum lançamento pago ainda.</h3>
-              <p style={{ color:'var(--text-muted)', fontSize:14 }}>Os lançamentos marcados como pagos aparecerão aqui.</p>
-            </div>
-          ) : (
-            <div style={{ display:'flex', flexDirection:'column', gap:12 }}>
-              {/* Saldo acumulado */}
-              {(() => {
-                const totalR = fluxoCaixa.reduce((s,[,d])=>s+d.receitas,0);
-                const totalD = fluxoCaixa.reduce((s,[,d])=>s+d.despesas,0);
-                const saldoTotal = totalR - totalD;
-                return (
-                  <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:14, marginBottom:8 }}>
-                    {[
-                      { label:'Total Entradas', val:totalR, color:'#22c55e' },
-                      { label:'Total Saídas', val:totalD, color:'#f87171' },
-                      { label:'Saldo Acumulado', val:saldoTotal, color:saldoTotal>=0?'#6366f1':'#f87171' },
-                    ].map(s => (
-                      <div key={s.label} className="card" style={{ padding:16, borderTop:'3px solid '+s.color }}>
-                        <div style={{ fontSize:12, color:'var(--text-muted)', marginBottom:4 }}>{s.label}</div>
-                        <div style={{ fontSize:18, fontWeight:700, color:s.color }}>{formatBRL(s.val)}</div>
-                      </div>
-                    ))}
-                  </div>
-                );
-              })()}
-
-              {fluxoCaixa.map(([dia, dados]) => (
-                <div key={dia} className="card" style={{ overflow:'hidden' }}>
-                  <div style={{ padding:'12px 16px', display:'flex', justifyContent:'space-between', alignItems:'center',
-                    borderBottom:'1px solid var(--border)', background:'rgba(255,255,255,.03)' }}>
-                    <div style={{ display:'flex', alignItems:'center', gap:10 }}>
-                      <Calendar size={16} style={{ color:'#6366f1' }}/>
-                      <strong style={{ fontSize:14 }}>
-                        {new Date(dia+'T00:00:00').toLocaleDateString('pt-BR', { weekday:'long', day:'2-digit', month:'long' })}
-                      </strong>
-                    </div>
-                    <div style={{ display:'flex', gap:16, fontSize:13 }}>
-                      {dados.receitas > 0 && <span style={{ color:'#22c55e', fontWeight:600 }}>+{formatBRL(dados.receitas)}</span>}
-                      {dados.despesas > 0 && <span style={{ color:'#f87171', fontWeight:600 }}>-{formatBRL(dados.despesas)}</span>}
-                      <span style={{ color:dados.saldo>=0?'#6366f1':'#f87171', fontWeight:700 }}>
-                        Saldo: {dados.saldo>=0?'+':''}{formatBRL(dados.saldo)}
-                      </span>
-                    </div>
-                  </div>
-                  <div style={{ padding:'8px 0' }}>
-                    {dados.items.map(t => (
-                      <div key={t.id} style={{ padding:'8px 16px', display:'flex', justifyContent:'space-between',
-                        alignItems:'center', borderBottom:'1px solid rgba(255,255,255,.04)', fontSize:13 }}>
-                        <div style={{ display:'flex', alignItems:'center', gap:8 }}>
-                          {t.type==='receita'
-                            ? <TrendingUp size={14} style={{ color:'#22c55e' }}/>
-                            : <TrendingDown size={14} style={{ color:'#f87171' }}/>}
-                          <span>{t.description}</span>
-                          <span style={{ fontSize:11, padding:'1px 7px', borderRadius:8,
-                            background:'rgba(99,102,241,.12)', color:'#6366f1' }}>{t.category}</span>
-                        </div>
-                        <span style={{ fontWeight:700, color:t.type==='receita'?'#22c55e':'#f87171' }}>
-                          {t.type==='receita'?'+':'-'}{formatBRL(t.amount)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {tab === 'resultado' && dono && ligado && <ResultadoMes />}
 
       {/* ── RESUMO ── */}
       {tab === 'resumo' && (
@@ -730,6 +589,9 @@ export default function FinanceiroPage() {
                 </div>
               </div>
               <div className="modal-footer">
+                {/* 14/12/2026: o excluir saiu da lista e fica aqui dentro */}
+                {editing && <button type="button" className="btn btn-secondary" style={{ marginRight:'auto', color:'#f87171' }}
+                  onClick={async () => { const t = editing; await deleteTransaction(t); }}>🗑 Excluir</button>}
                 <button type="button" className="btn btn-secondary" onClick={()=>setShowModal(false)}>Cancelar</button>
                 <button type="submit" className="btn btn-primary" disabled={saving}
                   style={{ background:editType==='receita'?'linear-gradient(135deg,#22c55e,#16a34a)':'linear-gradient(135deg,#f87171,#dc2626)' }}>

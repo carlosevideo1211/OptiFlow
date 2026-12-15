@@ -10,6 +10,8 @@ import { toLocalDateStr } from './crediario/crediarioTypes';
 import { carregarSaude, SaudeEmpresa } from './financeiro/SaudeEmpresa';
 import { nomeMes } from './financeiro/resultado';
 import type { Saude } from './financeiro/saude';
+import { ResultadoMes } from './financeiro/ResultadoTela';
+import { useDespesasNovo } from './financeiro/DespesasNovo';
 
 const R0 = (v: number) => (v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0, minimumFractionDigits: 0 });
 const VERMELHO = '#ef4444';
@@ -43,6 +45,9 @@ export default function SaudeLojaPage() {
   const [erro, setErro] = useState('');
   const [verValor, setVerValor] = useState(false);
   const [versao, setVersao] = useState(0);
+  // 14/12/2026: o Resultado do mês (com o PDF da contadora) saiu do Financeiro e fica aqui, guardado numa linha
+  const { ligado } = useDespesasNovo();
+  const [verResultado, setVerResultado] = useState(false);
 
   useEffect(() => { if (!tenantId || !dono) return; (async () => {
     try { const [a, b] = await Promise.all([carregarSaude(tenantId, hoje, 6), valorEstoque(tenantId)]); setS(a); setEst(b); }
@@ -96,6 +101,19 @@ export default function SaudeLojaPage() {
         <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>O crediário atrasado ({R0(s.crediario.atrasado)}) fica fora: só conta quando for pago.</div>
       </div>}
       <SaudeEmpresa aoMudar={() => setVersao(x => x + 1)} />
+      {ligado && (verResultado
+        ? <div style={{ marginTop: 16 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <h3 style={{ fontSize: 16, fontWeight: 700, margin: 0 }}>📊 Resultado do mês</h3>
+              <button className="btn btn-secondary" style={{ padding: '4px 12px', fontSize: 12.5 }} onClick={() => setVerResultado(false)}>✕ Fechar</button>
+            </div>
+            <ResultadoMes semSaude />
+          </div>
+        : <button className="card" onClick={() => setVerResultado(true)} style={{ width: '100%', marginTop: 16, padding: '12px 18px', display: 'flex',
+            justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', color: 'inherit', font: 'inherit', textAlign: 'left' }}>
+            <span style={{ fontSize: 14 }}>📊 <b>Resultado do mês</b> <span style={{ color: 'var(--text-muted)' }}>· PDF e planilha da contadora</span></span>
+            <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Abrir ›</span>
+          </button>)}
     </div>
   );
 }

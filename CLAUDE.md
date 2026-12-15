@@ -909,3 +909,20 @@ MRR (Ativos) corrigido de R$ 550,00 para R$ 770,00.
   exame; consulta "Atendimento" com o exame, sem valor). Financeiro nao dobrou.
 - Correcao: PacientesTab.abrirAtender abre a consulta que o paciente ja tem HOJE (nao cancelada, a mais nova) em vez de
   criar outra; so abre a janela de profissional/procedimento quando nao ha nenhuma.
+
+## Sessao 14/12/2026 - Financeiro reorganizado (pedido do Carlos: "organizar da forma que eu entenda")
+- FinanceiroPage: os 3 quadros (Saldo do mes / A receber em <mes> / A pagar em <mes>) SAO o menu (sem abas nem
+  botoezinhos). Quadros mostram atrasado + o que vence ate o fim do mes. A receber/A pagar = lista sem tabela em partes
+  que abrem: Atrasadas · Vencem no mes · Proximos meses · Ja pagas no mes; linha = nome, "vence 20/12 · daqui a 6 dias",
+  valor, "✓ Paguei/Recebi" (parcela do crediario: "baixa no Crediario"); tocar no nome abre o lancamento (Excluir fica
+  dentro da janela). Um botao so de anotar ("+ Lancar"). ?aba=pagar|receber abre a lista (aviso "Ver contas" do Inicio).
+- Contas fixas (DespesasNovo.ContasFixas): uma linha que abre; cada conta com Alterar e Excluir; "pausar" virou a opcao
+  "Pausada" dentro do Alterar. Excluir apaga a conta fixa + as contas dela em aberto (as pagas ficam; conta_fixa_id nao tem FK).
+- Lancamentos: busca (em todos os meses) + setas ‹ mes ›; tipo/situacao em "Filtros"; 4 colunas; cor so no vencido.
+- Fluxo de caixa REMOVIDO. Resultado do mes foi para a Saude da loja (linha que abre; ResultadoMes semSaude);
+  ?aba=resultado redireciona para /saude. "Mais opcoes": Resumo por categoria, Ler extrato, Exportar, Despesa detalhada.
+- Caixa do dia (CaixaDoDia.tsx, tambem em Vendas): saida so entra se category 'Saida de caixa' ou paga em dinheiro; contas
+  pagas pelo banco viram uma linha "nao entram no caixa" (antes deixavam o Saldo do dia vermelho).
+- BUG de data corrigido: totais do mes e "pago em" usam diaManaus(paid_at) (paid_at e UTC; depois das 20h caia no dia/mes
+  seguinte). Tambem em despesas.despesasDoMes.
+- Conferido no navegador local (dados reais, so olhando). AINDA NAO PUBLICADO (aguarda o ok do Carlos).

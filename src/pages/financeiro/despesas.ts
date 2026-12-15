@@ -14,6 +14,9 @@ export type Lanc = { id?: string; type: string; category: string; amount: number
   paid_at?: string | null; conta_fixa_id?: string | null; conta_fixa_mes?: string | null; description?: string };
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
+// dia do pagamento no horário de Manaus (paid_at vem em UTC: depois das 20h já é o dia seguinte)
+const diaLocal = (ts?: string | null) => !ts ? '' : /^\d{4}-\d{2}-\d{2}$/.test(ts) ? ts
+  : new Date(Date.parse(ts) - 4 * 3600e3).toISOString().slice(0, 10);
 const fimDoMes = (mes: string) => new Date(Date.UTC(+mes.slice(0, 4), +mes.slice(5, 7), 0)).getUTCDate();
 export const somaMes = (mes: string, n: number) => {
   const d = new Date(Date.UTC(+mes.slice(0, 4), +mes.slice(5, 7) - 1 + n, 1));
@@ -70,7 +73,7 @@ export function avisosPagar(lancs: Lanc[], hoje: string) {
 
 /** Despesas pagas no mês sem as retiradas, e as retiradas à parte. */
 export function despesasDoMes(lancs: Lanc[], mes: string) {
-  const pagas = lancs.filter((l) => l.type === 'despesa' && l.status === 'pago' && (l.paid_at || '').slice(0, 7) === mes);
+  const pagas = lancs.filter((l) => l.type === 'despesa' && l.status === 'pago' && diaLocal(l.paid_at).slice(0, 7) === mes);
   const soma = (ls: Lanc[]) => r2(ls.reduce((t, l) => t + Number(l.amount || 0), 0));
   return { despesas: soma(pagas.filter((l) => l.category !== RETIRADA)), retiradas: soma(pagas.filter((l) => l.category === RETIRADA)) };
 }

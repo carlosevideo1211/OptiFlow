@@ -121,20 +121,23 @@ export function AvisosPagar({ lancs }: { lancs: Lanc[] }) {
 }
 
 // ------- 📌 Contas fixas -------
-type FormFixa = { id?: string; nome: string; valor: string; dia: string; categoria: string; temFim: boolean; fim: string };
+// 14/12/2026 (pedido do Carlos): fica guardada numa linha que abre ao tocar; cada conta tem Alterar e Excluir.
+// "Pausar" foi para dentro do Alterar (marcar "Pausada").
+type FormFixa = { id?: string; nome: string; valor: string; dia: string; categoria: string; temFim: boolean; fim: string; pausada: boolean };
 export function ContasFixas({ aoMudar }: { aoMudar: () => void }) {
   const { tenantId } = useAuth();
   const [fixas, setFixas] = useState<Fixa[] | null>(null);
   const [form, setForm] = useState<FormFixa | null>(null);
   const [versao, setVersao] = useState(0);
+  const [aberto, setAberto] = useState(false);
   useEffect(() => { if (!tenantId) return; (async () => {
     const { data } = await supabase.from('contas_fixas').select('*').eq('tenant_id', tenantId).order('dia');
     setFixas((data || []).map((f: any) => ({ ...f, valor: Number(f.valor) })));
   })(); }, [tenantId, versao]);
   const mes = toLocalDateStr().slice(0, 7);
-  const novo = () => setForm({ nome: '', valor: '', dia: '10', categoria: 'Aluguel', temFim: false, fim: '' });
+  const novo = () => setForm({ nome: '', valor: '', dia: '10', categoria: 'Aluguel', temFim: false, fim: '', pausada: false });
   const editar = (f: Fixa) => setForm({ id: f.id, nome: f.nome, valor: String(f.valor).replace('.', ','), dia: String(f.dia),
-    categoria: f.categoria, temFim: !!f.fim, fim: f.fim || '' });
+    categoria: f.categoria, temFim: !!f.fim, fim: f.fim || '', pausada: !f.ativo });
   const salvar = async () => {
     if (!form) return;
     const valor = lerValor(form.valor), dia = parseInt(form.dia, 10);
@@ -142,25 +145,40 @@ export function ContasFixas({ aoMudar }: { aoMudar: () => void }) {
     if (!valor) { toast.error('Digite o valor'); return; }
     if (!(dia >= 1 && dia <= 31)) { toast.error('Dia de 1 a 31'); return; }
     if (form.temFim && !/^\d{4}-\d{2}$/.test(form.fim)) { toast.error('Escolha o último mês'); return; }
-    const dados = { nome: form.nome.trim().slice(0, 80), valor, dia, categoria: form.categoria, fim: form.temFim ? form.fim : null };
+    const dados = { nome: form.nome.trim().slice(0, 80), valor, dia, categoria: form.categoria, fim: form.temFim ? form.fim : null,
+      ativo: !form.pausada };
     const { error } = form.id
       ? await supabase.from('contas_fixas').update(dados).eq('id', form.id).eq('tenant_id', tenantId)
-      : await supabase.from('contas_fixas').insert({ ...dados, tenant_id: tenantId, inicio: mes, ativo: true });
+      : await supabase.from('contas_fixas').insert({ ...dados, tenant_id: tenantId, inicio: mes });
     if (error) { toast.error('Não salvou: ' + error.message); return; }
     toast.success(form.id ? 'Conta fixa atualizada ✓' : 'Conta fixa cadastrada ✓'); setForm(null); setVersao(v => v + 1); aoMudar();
   };
-  const pausar = async (f: Fixa) => {
-    if (f.ativo && !window.confirm(`Pausar "${f.nome}"? Ela para de aparecer nos próximos meses (o que já foi criado continua).`)) return;
-    const { error } = await supabase.from('contas_fixas').update({ ativo: !f.ativo }).eq('id', f.id).eq('tenant_id', tenantId);
-    if (error) { toast.error(error.message); return; }
-    setVersao(v => v + 1); aoMudar();
+  // Excluir: some a conta fixa e a conta deste mês que ainda está em aberto; o que já foi pago continua anotado
+  // (financial_transactions.conta_fixa_id não tem chave estrangeira, então nada mais é apagado junto).
+  const excluir = async (f: Fixa) => {
+    if (!window.confirm(`Excluir a conta fixa "${f.nome}"?\n\nEla não aparece mais nos próximos meses e a conta dela que ainda está em aberto também sai. O que você já pagou continua anotado.`)) return;
+    const { error: e1 } = await supabase.from('financial_transactions').delete()
+      .eq('tenant_id', tenantId).eq('conta_fixa_id', f.id).eq('status', 'pendente');
+    if (e1) { toast.error('Não excluiu: ' + e1.message); return; }
+    const { error } = await supabase.from('contas_fixas').delete().eq('id', f.id).eq('tenant_id', tenantId);
+    if (error) { toast.error('Não excluiu: ' + error.message); return; }
+    toast.success('Conta fixa excluída'); if (form?.id === f.id) setForm(null); setVersao(v => v + 1); aoMudar();
   };
   if (!fixas) return null;
   const total = fixas.filter(f => f.ativo && (!f.fim || f.fim >= mes)).reduce((t, f) => t + f.valor, 0);
+  const ativas = fixas.filter(f => f.ativo).length;
+  if (!aberto) return (
+    <button className="card" onClick={() => setAberto(true)} style={{ width: '100%', padding: '12px 18px', marginTop: 12, display: 'flex',
+      justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', color: 'inherit', font: 'inherit', textAlign: 'left' }}>
+      <span style={{ fontSize: 14 }}>📌 <b>Contas fixas</b> <span style={{ color: 'var(--text-muted)' }}>· {ativas} · {R$(total)} por mês</span></span>
+      <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Ver e mudar ›</span>
+    </button>
+  );
   return (
-    <div className="card" style={{ padding: 14, marginTop: 16 }}>
+    <div className="card" style={{ padding: 14, marginTop: 12 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <div><b>📌 Contas fixas</b> <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>· {R$(total)} por mês · aparecem sozinhas todo mês</span></div>
+        <div style={{ cursor: 'pointer' }} onClick={() => { setAberto(false); setForm(null); }}>
+          ▾ <b>📌 Contas fixas</b> <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>· {R$(total)} por mês</span></div>
         <button className="btn btn-secondary" onClick={novo}>+ Conta fixa</button>
       </div>
       {form && <div style={{ border: '1px solid var(--border)', borderRadius: 10, padding: 12, marginTop: 10 }}>
@@ -176,6 +194,9 @@ export function ContasFixas({ aoMudar }: { aoMudar: () => void }) {
           <input type="checkbox" checked={form.temFim} onChange={e => setForm({ ...form, temFim: e.target.checked })} /> Tem fim (parcelado)
           {form.temFim && <>: último mês <input className="form-input" type="month" value={form.fim} onChange={e => setForm({ ...form, fim: e.target.value })} style={{ width: 160 }} /></>}
         </label>
+        {form.id && <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13.5, marginTop: 6 }}>
+          <input type="checkbox" checked={form.pausada} onChange={e => setForm({ ...form, pausada: e.target.checked })} /> Pausada (não aparece nos próximos meses)
+        </label>}
         <div style={{ display: 'flex', gap: 8, marginTop: 10 }}><button className="btn btn-primary" onClick={salvar}>Salvar</button>
           <button className="btn btn-secondary" onClick={() => setForm(null)}>Cancelar</button></div>
       </div>}
@@ -184,8 +205,8 @@ export function ContasFixas({ aoMudar }: { aoMudar: () => void }) {
         <span>{ICONE[f.categoria] || '•'} <b>{f.nome}</b> <span style={{ color: 'var(--text-muted)', fontSize: 12.5 }}>
           · dia {f.dia}{f.fim ? ` · até ${f.fim.slice(5, 7)}/${f.fim.slice(0, 4)}` : ''}{f.ativo ? '' : ' · pausada'}</span></span>
         <span style={{ whiteSpace: 'nowrap', display: 'flex', gap: 6, alignItems: 'center' }}><b>{R$(f.valor)}</b>
-          <button className="btn btn-secondary" style={{ padding: '2px 8px' }} onClick={() => editar(f)}>✏️</button>
-          <button className="btn btn-secondary" style={{ padding: '2px 8px' }} onClick={() => pausar(f)}>{f.ativo ? '⏸' : '▶'}</button></span></div>)
+          <button className="btn btn-secondary" style={{ padding: '2px 10px', fontSize: 12.5 }} onClick={() => editar(f)}>Alterar</button>
+          <button className="btn btn-secondary" style={{ padding: '2px 10px', fontSize: 12.5, color: '#f87171' }} onClick={() => excluir(f)}>Excluir</button></span></div>)
         : <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 8 }}>Nenhuma ainda. Cadastre aluguel, luz, internet, contadora…</div>}
     </div>
   );

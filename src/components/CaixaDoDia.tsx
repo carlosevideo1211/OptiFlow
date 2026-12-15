@@ -40,6 +40,8 @@ export default function CaixaDoDia({ onMudou }: { onMudou?: () => void } = {}) {
   const [salvando, setSalvando] = useState(false);
   const [saida, setSaida] = useState({ descricao: '', valor: '', forma: 'dinheiro' });
   const [loja, setLoja] = useState<any>(null);
+  // contas pagas pelo banco no dia (aluguel, contas fixas...): não passaram pela gaveta, ficam fora do caixa
+  const [peloBanco, setPeloBanco] = useState({ qtd: 0, valor: 0 });
 
   useEffect(() => {
     if (tenantId) supabase.from('store_settings').select('*').eq('tenant_id', tenantId).maybeSingle().then(({ data }) => setLoja(data));
@@ -55,12 +57,18 @@ export default function CaixaDoDia({ onMudou }: { onMudou?: () => void } = {}) {
         .gte('paid_at', somarDias(data, -1)).lte('paid_at', somarDias(data, 1) + 'T23:59:59')
         .order('paid_at').range(rf, rt));
       const out: Mov[] = [];
+      const banco = { qtd: 0, valor: 0 };
       for (const r of rows) {
         if (!r.paid_at) continue;
         const d = new Date(r.paid_at);
         if (toLocalDateStr(d) !== data) continue;
         const desc = String(r.description || '');
         const entrada = r.type === 'receita';
+        // 14/12/2026: saída só entra no caixa se foi lançada no próprio caixa ou paga em dinheiro.
+        // Conta paga por Pix/boleto do banco deixava o "Saldo do dia" vermelho sem a gaveta ter mexido.
+        if (!entrada && r.category !== 'Saída de caixa' && r.payment_method !== 'dinheiro') {
+          banco.qtd++; banco.valor += Number(r.amount) || 0; continue;
+        }
         let origem = entrada ? 'Outras entradas' : 'Saída';
         if (entrada) {
           if (r.crediario_parcela_id || /^parcela/i.test(desc) || /^credi[aá]rio venda/i.test(desc)) origem = 'Carnê (parcela)';
@@ -71,6 +79,7 @@ export default function CaixaDoDia({ onMudou }: { onMudou?: () => void } = {}) {
           valor: Number(r.amount) || 0, forma: r.payment_method || '', tipo: entrada ? 'entrada' : 'saida', origem });
       }
       setMovs(out);
+      setPeloBanco(banco);
       const { data: cx } = await supabase.from('caixa_dia').select('*').eq('tenant_id', tenantId).eq('data', data).maybeSingle();
       setCaixa(cx as Caixa | null);
       setTroco(cx ? String(cx.troco_inicial ?? 0).replace('.', ',') : '');
@@ -263,6 +272,8 @@ export default function CaixaDoDia({ onMudou }: { onMudou?: () => void } = {}) {
           </div>
         </div>
 
+        {peloBanco.qtd > 0 && <div style={{ fontSize: 12.5, color: 'var(--text-muted)', margin: '-4px 0 10px' }}>
+          Contas pagas pelo banco neste dia ({peloBanco.qtd}, {formatBRL(peloBanco.valor)}) não entram no caixa: estão em Financeiro → A pagar.</div>}
         <div className="card">
           <div className="table-wrap">
             <table>

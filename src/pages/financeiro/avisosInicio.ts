@@ -28,11 +28,11 @@ export function montarAvisos(e: {
 }): Aviso[] {
   const out: Aviso[] = [];
   const p = avisosPagar(e.lancs, e.hoje);
-  if (p.atrasadas.length) out.push({ tipo: 'contas', nivel: 'vermelho', icone: '💸', link: '/financeiro', botao: 'Ver contas',
+  if (p.atrasadas.length) out.push({ tipo: 'contas', nivel: 'vermelho', icone: '💸', link: '/financeiro?aba=pagar', botao: 'Ver contas',
     texto: `${p.atrasadas.length} conta${p.atrasadas.length > 1 ? 's' : ''} atrasada${p.atrasadas.length > 1 ? 's' : ''} (${R$(p.valorAtrasadas)})` });
   for (const l of [...p.logo].sort((a, b) => a.due_date.localeCompare(b.due_date))) {
     const d = diasEntre(e.hoje, l.due_date);
-    out.push({ tipo: 'contas', nivel: 'amarelo', icone: '💸', link: '/financeiro', botao: 'Ver contas',
+    out.push({ tipo: 'contas', nivel: 'amarelo', icone: '💸', link: '/financeiro?aba=pagar', botao: 'Ver contas',
       texto: `${l.description || l.category} vence ${d === 0 ? 'hoje' : d === 1 ? 'amanhã' : `em ${d} dias`} (${R$(Number(l.amount))})` });
   }
 
