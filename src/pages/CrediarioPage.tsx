@@ -23,9 +23,8 @@ import {
   imprimirQuitacaoCrediario as imprimirQuitacaoCrediarioDoc,
 } from './crediario/crediarioDocumentos';
 import PainelCobranca, { useCobrancaNova } from './crediario/PainelCobranca';
-import RespostasCobranca, { useRespostasPendentes } from './crediario/RespostasCobranca';
-import CorrigirTelefones from './crediario/CorrigirTelefones';
-import LigarHoje from './crediario/LigarHoje';
+import { useRespostasPendentes } from './crediario/RespostasCobranca';
+import CobrancaHoje from './crediario/CobrancaHoje';
 
 export default function CrediarioPage() {
   const { tenantId } = useAuth();
@@ -47,16 +46,27 @@ export default function CrediarioPage() {
     const buscar = (location.state as any)?.buscar;
     if (!buscar) return;
     setSearch(buscar);
+    escolheuAba.current = true; // veio procurar um cliente: fica em Parcelas
     navigate(location.pathname, { replace: true, state: {} });
   }, [location.state]);
   // Reset pagina ao mudar filtros
   const [statusFilter, setStatusFilter] = useState('');
-  const [janelaFilter, setJanelaFilter] = useState('');
+  // 14/12/2026: a lista abre no que importa hoje (atraso de ate 90 dias e o que vence nos proximos 30), nao em 2017.
+  const [janelaFilter, setJanelaFilter] = useState('recentes');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo]     = useState('');
   const [cobrancaLogs, setCobrancaLogs] = useState<Record<string, CobrancaLog>>({});
   const [crediariosResumo, setCrediariosResumo] = useState<CrediarioResumo[]>([]);
-  const [aba, setAba] = useState<'parcelas'|'negativacao'|'arquivo'|'resultado'|'respostas'|'telefones'|'ligar'>('parcelas');
+  // 14/12/2026 (Carlos, telas limpas): 7 abas viraram 4. "Hoje" junta Respostas da cobranca + Ligar hoje + Corrigir
+  // telefones (so lojas com cobranca nova); "Dividas antigas" junta Negativacao + Arquivo (5+ anos).
+  const [aba, setAba] = useState<'hoje'|'parcelas'|'antigas'|'resultado'>('parcelas');
+  const [parteAntigas, setParteAntigas] = useState<'negativar'|'arquivo'>('negativar');
+  const escolheuAba = useRef(false);
+  const irPara = (a: typeof aba) => { escolheuAba.current = true; setAba(a); };
+  // Na loja com cobranca nova a tela abre em "Hoje" (o trabalho do dia), a nao ser que ja tenha escolhido outra aba.
+  useEffect(() => { if (cobrancaNova && !escolheuAba.current && !(location.state as any)?.buscar) setAba('hoje'); }, [cobrancaNova]);
+  const [menuParcela, setMenuParcela] = useState<string|null>(null);
+  const [verFiltros, setVerFiltros] = useState(false);
   const [marcandoNegativado, setMarcandoNegativado] = useState<Set<string>>(new Set());
   const [expandidoNegativacao, setExpandidoNegativacao] = useState<Set<string>>(new Set());
   const [searchNegativacao, setSearchNegativacao] = useState('');
@@ -253,6 +263,9 @@ export default function CrediarioPage() {
   // Lembrete automatico antes do vencimento: 1 dia antes (era 5 ate 01/10/2026).
   const amanha = toLocalDateStr(new Date(Date.now() + 1 * 86400000));
   const menos5dias = toLocalDateStr(new Date(Date.now() - 5 * 86400000));
+  const menos90dias = toLocalDateStr(new Date(Date.now() - 90 * 86400000));
+  const mais30dias = toLocalDateStr(new Date(Date.now() + 30 * 86400000));
+  const menos1ano = toLocalDateStr(new Date(Date.now() - 365 * 86400000));
 
   const filtered = useMemo(() => {
     return parcelas.filter(p => {
@@ -270,6 +283,9 @@ export default function CrediarioPage() {
       if (statusFilter === 'vencida' && (p.status === 'pago' || !p.due_date || p.due_date >= hoje)) return false;
       if (statusFilter === 'aberta' && p.status !== 'pendente') return false;
       if (statusFilter === 'pago' && p.status !== 'pago') return false;
+      // "Recentes" so vale sem busca e sem datas: quem procura um cliente ve todas as parcelas dele.
+      if (janelaFilter === 'recentes' && !search.trim() && !dateFrom && !dateTo && !statusFilter
+        && (p.status === 'pago' || !p.due_date || p.due_date < menos90dias || p.due_date > mais30dias)) return false;
       if (janelaFilter === 'antes5' && (p.status === 'pago' || p.due_date !== amanha)) return false;
       if (janelaFilter === 'hoje' && (p.status === 'pago' || p.due_date !== hoje)) return false;
       if (janelaFilter === 'atraso5' && (p.status === 'pago' || p.due_date !== menos5dias)) return false;
@@ -278,7 +294,7 @@ export default function CrediarioPage() {
       if (dateTo && p.due_date > dateTo) return false;
       return true;
     });
-  }, [parcelas, search, statusFilter, janelaFilter, dateFrom, dateTo, hoje, amanha, menos5dias]);
+  }, [parcelas, search, statusFilter, janelaFilter, dateFrom, dateTo, hoje, amanha, menos5dias, menos90dias, mais30dias]);
 
   // Crediarios com todas as parcelas pagas (status 'quitado', atualizado pelo
   // proprio handleConfirmPay/renegociacao) — usado pra so mostrar o botao de
@@ -291,6 +307,11 @@ export default function CrediarioPage() {
 
   const totalAberto = parcelas.filter(p => p.status !== 'pago' && !p.arquivado).reduce((s, p) => s + p.amount, 0);
   const totalVencido = parcelas.filter(p => p.status !== 'pago' && !p.arquivado && p.due_date && p.due_date < hoje).reduce((s, p) => s + p.amount, 0);
+  // 14/12/2026: os cartoes separam o atraso recente (ate 1 ano, o que ainda da para cobrar) da divida antiga.
+  const totalAVencer = parcelas.filter(p => p.status !== 'pago' && !p.arquivado && (!p.due_date || p.due_date >= hoje)).reduce((s, p) => s + p.amount, 0);
+  const totalAtrasoRecente = parcelas.filter(p => p.status !== 'pago' && !p.arquivado && p.due_date && p.due_date < hoje && p.due_date >= menos1ano).reduce((s, p) => s + p.amount, 0);
+  const totalDividaAntiga = totalVencido - totalAtrasoRecente;
+  void totalAberto;
   const totalRecebidoMes = parcelas.filter(p => p.status === 'pago' && p.paid_at && p.paid_at.startsWith(hoje.slice(0,7))).reduce((s, p) => s + (p.paid_amount || p.amount), 0);
 
   const pagarParcela = (p: Parcela) => {
@@ -836,45 +857,51 @@ export default function CrediarioPage() {
           <h1 className="page-title" style={{ display:'flex', alignItems:'center', gap:8 }}>
             <CreditCard size={22}/> Crediario
           </h1>
-          <p className="page-sub">Controle de parcelas e cobancas</p>
+          <p className="page-sub">Controle de parcelas e cobranças</p>
         </div>
         <div style={{ display:'flex', gap:8 }}>
           <button className="btn btn-secondary" onClick={exportCSV}><Download size={15}/> Exportar</button>
         </div>
       </div>
 
-      <div style={{ display:'flex', gap:0, marginBottom:20, borderBottom:'2px solid rgba(255,255,255,.1)' }}>
-        <button onClick={()=>setAba('parcelas')} style={{ padding:'10px 20px', border:'none', cursor:'pointer', fontWeight:600, fontSize:13, background: aba==='parcelas'?'#6366f1':'transparent', color: aba==='parcelas'?'white':'rgba(255,255,255,.5)', borderRadius:'6px 6px 0 0' }}>Parcelas</button>
-        <button onClick={()=>setAba('negativacao')} style={{ padding:'10px 20px', border:'none', cursor:'pointer', fontWeight:600, fontSize:13, background: aba==='negativacao'?'#6366f1':'transparent', color: aba==='negativacao'?'white':'rgba(255,255,255,.5)', borderRadius:'6px 6px 0 0' }}>Análise p/ Negativação</button>
-        <button onClick={()=>setAba('arquivo')} style={{ padding:'10px 20px', border:'none', cursor:'pointer', fontWeight:600, fontSize:13, background: aba==='arquivo'?'#6366f1':'transparent', color: aba==='arquivo'?'white':'rgba(255,255,255,.5)', borderRadius:'6px 6px 0 0' }}>Arquivo (5+ anos)</button>
-        {cobrancaNova && <button onClick={()=>setAba('resultado')} style={{ padding:'10px 20px', border:'none', cursor:'pointer', fontWeight:600, fontSize:13, background: aba==='resultado'?'#6366f1':'transparent', color: aba==='resultado'?'white':'rgba(255,255,255,.5)', borderRadius:'6px 6px 0 0' }}>Resultado da cobrança</button>}
-        {cobrancaNova && <button onClick={()=>setAba('respostas')} style={{ padding:'10px 20px', border:'none', cursor:'pointer', fontWeight:600, fontSize:13, background: aba==='respostas'?'#6366f1':'transparent', color: aba==='respostas'?'white':'rgba(255,255,255,.5)', borderRadius:'6px 6px 0 0' }}>Respostas da cobrança{respostasPendentes > 0 && <span style={{ marginLeft:6, background:'#ef4444', color:'#fff', borderRadius:10, padding:'1px 7px', fontSize:11 }}>{respostasPendentes}</span>}</button>}
-        {cobrancaNova && <button onClick={()=>setAba('telefones')} style={{ padding:'10px 20px', border:'none', cursor:'pointer', fontWeight:600, fontSize:13, background: aba==='telefones'?'#6366f1':'transparent', color: aba==='telefones'?'white':'rgba(255,255,255,.5)', borderRadius:'6px 6px 0 0' }}>Corrigir telefones</button>}
-        {cobrancaNova && <button onClick={()=>setAba('ligar')} style={{ padding:'10px 20px', border:'none', cursor:'pointer', fontWeight:600, fontSize:13, background: aba==='ligar'?'#6366f1':'transparent', color: aba==='ligar'?'white':'rgba(255,255,255,.5)', borderRadius:'6px 6px 0 0' }}>Ligar hoje</button>}
+      <div style={{ display:'flex', gap:0, marginBottom:20, borderBottom:'2px solid rgba(255,255,255,.1)', flexWrap:'wrap' }}>
+        {([
+          ...(cobrancaNova ? [['hoje', 'Hoje']] : []),
+          ['parcelas', 'Parcelas'],
+          ['antigas', 'Dívidas antigas'],
+          ...(cobrancaNova ? [['resultado', 'Resultado']] : []),
+        ] as [typeof aba, string][]).map(([v, label]) => (
+          <button key={v} onClick={()=>irPara(v)} style={{ padding:'10px 20px', border:'none', cursor:'pointer', fontWeight:600, fontSize:13, background: aba===v?'#6366f1':'transparent', color: aba===v?'white':'rgba(255,255,255,.5)', borderRadius:'6px 6px 0 0' }}>
+            {label}{v === 'hoje' && respostasPendentes > 0 && <span style={{ marginLeft:6, background:'#ef4444', color:'#fff', borderRadius:10, padding:'1px 7px', fontSize:11 }}>{respostasPendentes}</span>}
+          </button>
+        ))}
       </div>
 
       {aba === 'resultado' && cobrancaNova && tenantId && <PainelCobranca tenantId={tenantId}/>}
-      {aba === 'telefones' && cobrancaNova && tenantId && <CorrigirTelefones tenantId={tenantId}/>}
-      {aba === 'ligar' && cobrancaNova && tenantId && <LigarHoje tenantId={tenantId}/>}
-      {aba === 'respostas' && cobrancaNova && tenantId && <RespostasCobranca tenantId={tenantId} onVerCliente={(nome)=>{ setSearch(nome); setAba('parcelas'); }}/>}
+      {aba === 'hoje' && cobrancaNova && tenantId && <CobrancaHoje tenantId={tenantId} onVerCliente={(nome)=>{ setSearch(nome); irPara('parcelas'); }}/>}
 
       {aba === 'parcelas' && (<>
-      <div style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:16, marginBottom:24 }}>
-        <div className="card" style={{ padding:20, borderTop:'3px solid #6366f1' }}>
-          <div style={{ fontSize:12, color:'var(--text-muted)', marginBottom:4 }}>Total em Aberto</div>
-          <div style={{ fontSize:26, fontWeight:800, color:'#6366f1' }}>{formatBRL(totalAberto)}</div>
+      <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(200px,1fr))', gap:16, marginBottom:8 }}>
+        <div className="card" style={{ padding:20 }}>
+          <div style={{ fontSize:12, color:'var(--text-muted)', marginBottom:4 }}>A receber (em dia)</div>
+          <div style={{ fontSize:26, fontWeight:800 }}>{formatBRL(totalAVencer)}</div>
         </div>
-        <div className="card" style={{ padding:20, borderTop:'3px solid #f87171' }}>
-          <div style={{ fontSize:12, color:'var(--text-muted)', marginBottom:4 }}>Vencidas</div>
-          <div style={{ fontSize:26, fontWeight:800, color:'#f87171' }}>{formatBRL(totalVencido)}</div>
+        <div className="card" style={{ padding:20 }}>
+          <div style={{ fontSize:12, color:'var(--text-muted)', marginBottom:4 }}>Atrasado (até 1 ano)</div>
+          <div style={{ fontSize:26, fontWeight:800, color: totalAtrasoRecente > 0 ? '#f87171' : undefined }}>{formatBRL(totalAtrasoRecente)}</div>
         </div>
-        <div className="card" style={{ padding:20, borderTop:'3px solid #22c55e' }}>
-          <div style={{ fontSize:12, color:'var(--text-muted)', marginBottom:4 }}>Recebido no Mes</div>
-          <div style={{ fontSize:26, fontWeight:800, color:'#22c55e' }}>{formatBRL(totalRecebidoMes)}</div>
+        <div className="card" style={{ padding:20 }}>
+          <div style={{ fontSize:12, color:'var(--text-muted)', marginBottom:4 }}>Recebido no mês</div>
+          <div style={{ fontSize:26, fontWeight:800 }}>{formatBRL(totalRecebidoMes)}</div>
         </div>
       </div>
+      {totalDividaAntiga > 0 && (
+        <div style={{ fontSize:12, color:'var(--text-muted)', marginBottom:18 }}>
+          Dívida antiga (mais de 1 ano): {formatBRL(totalDividaAntiga)} · <a style={{ color:'#a5b4fc', cursor:'pointer' }} onClick={()=>irPara('antigas')}>ver em Dívidas antigas</a>
+        </div>
+      )}
 
-      <div style={{ display:'flex', gap:10, marginBottom:20, flexWrap:'wrap', alignItems:'center' }}>
+      <div style={{ display:'flex', gap:10, marginBottom: verFiltros ? 10 : 12, flexWrap:'wrap', alignItems:'center' }}>
         {selecionadas.size > 0 && (
           <button onClick={handleCobrarLote} className="btn" style={{ background:'#ef4444', color:'#fff', display:'flex', alignItems:'center', gap:6 }}>
             <Send size={14}/> Cobrar Selecionados ({selecionadas.size})
@@ -884,35 +911,48 @@ export default function CrediarioPage() {
           <Search size={15}/>
           <input className="form-input" placeholder="Buscar por nome, CPF ou telefone..." value={search} onChange={e=>setSearch(e.target.value)}/>
         </div>
-        <select className="form-input" style={{ width:160 }} value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}>
-          <option value="">Todos os status</option>
-          <option value="vencida">Vencidas</option>
-          <option value="aberta">Abertas</option>
-          <option value="pago">Pagas</option>
-        </select>
-        <input type="date" className="form-input" style={{ width:150 }} value={dateFrom} onChange={e=>setDateFrom(e.target.value)} placeholder="De"/>
-        <input type="date" className="form-input" style={{ width:150 }} value={dateTo} onChange={e=>setDateTo(e.target.value)} placeholder="Ate"/>
+        <button className="btn btn-secondary" onClick={()=>setVerFiltros(!verFiltros)}>Filtros ▾{(statusFilter || dateFrom || dateTo || janelaFilter !== 'recentes') ? ' •' : ''}</button>
       </div>
 
-      <div style={{ display:'flex', gap:8, marginBottom:20, flexWrap:'wrap' }}>
-        {[
-          { v:'', label:'Todas as janelas' },
-          { v:'antes5', label:'Vence amanha' },
-          { v:'hoje', label:'Vence hoje' },
-          { v:'atraso5', label:'Venceu ha 5 dias' },
-          { v:'vencidas', label:'Todas vencidas' },
-        ].map(j => (
-          <button key={j.v} onClick={()=>setJanelaFilter(j.v)}
-            style={{
-              padding:'6px 14px', borderRadius:20, fontSize:12, fontWeight:600, cursor:'pointer',
-              border: '1px solid ' + (janelaFilter===j.v ? '#6366f1' : 'var(--border)'),
-              background: janelaFilter===j.v ? 'rgba(99,102,241,.15)' : 'none',
-              color: janelaFilter===j.v ? '#6366f1' : 'var(--text-muted)',
-            }}>
-            {j.label}
-          </button>
-        ))}
-      </div>
+      {verFiltros && (<>
+        <div style={{ display:'flex', gap:10, marginBottom:10, flexWrap:'wrap', alignItems:'center' }}>
+          <select className="form-input" style={{ width:160 }} value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}>
+            <option value="">Todos os status</option>
+            <option value="vencida">Vencidas</option>
+            <option value="aberta">Abertas</option>
+            <option value="pago">Pagas</option>
+          </select>
+          <span style={{ fontSize:13, color:'var(--text-muted)' }}>Vencimento de</span>
+          <input type="date" className="form-input" style={{ width:150 }} value={dateFrom} onChange={e=>setDateFrom(e.target.value)} placeholder="De"/>
+          <span style={{ fontSize:13, color:'var(--text-muted)' }}>até</span>
+          <input type="date" className="form-input" style={{ width:150 }} value={dateTo} onChange={e=>setDateTo(e.target.value)} placeholder="Ate"/>
+        </div>
+        <div style={{ display:'flex', gap:8, marginBottom:16, flexWrap:'wrap' }}>
+          {[
+            { v:'recentes', label:'Recentes' },
+            { v:'', label:'Todas' },
+            { v:'antes5', label:'Vence amanhã' },
+            { v:'hoje', label:'Vence hoje' },
+            { v:'atraso5', label:'Venceu há 5 dias' },
+            { v:'vencidas', label:'Todas vencidas' },
+          ].map(j => (
+            <button key={j.v} onClick={()=>setJanelaFilter(j.v)}
+              style={{
+                padding:'6px 14px', borderRadius:20, fontSize:12, fontWeight:600, cursor:'pointer',
+                border: '1px solid ' + (janelaFilter===j.v ? '#6366f1' : 'var(--border)'),
+                background: janelaFilter===j.v ? 'rgba(99,102,241,.15)' : 'none',
+                color: janelaFilter===j.v ? '#6366f1' : 'var(--text-muted)',
+              }}>
+              {j.label}
+            </button>
+          ))}
+        </div>
+      </>)}
+      {janelaFilter === 'recentes' && !search.trim() && !dateFrom && !dateTo && !statusFilter && (
+        <div style={{ fontSize:12, color:'var(--text-muted)', marginBottom:12 }}>
+          Mostrando atrasos de até 90 dias e o que vence nos próximos 30 dias · <a style={{ color:'#a5b4fc', cursor:'pointer' }} onClick={()=>setJanelaFilter('')}>ver todas</a>
+        </div>
+      )}
 
       {loading ? <div className="empty-state"><p>Carregando...</p></div> :
         filtered.length === 0 ? (
@@ -934,7 +974,7 @@ export default function CrediarioPage() {
                     <th style={{ textAlign:'center' }}>Vencimento</th>
                     <th style={{ textAlign:'center' }}>Juros</th>
                     <th style={{ textAlign:'center' }}>Status</th>
-                    <th>Acoes</th>
+                    <th></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -958,13 +998,13 @@ export default function CrediarioPage() {
                           {p.installment_number}/{p.total_installments}
                         </td>
                         <td style={{ textAlign:'right', fontWeight:700 }}>
-                          {editingValueParcela===p.id?(<div style={{display:'flex',alignItems:'center',gap:4,justifyContent:'flex-end'}}><input type="number" step="0.01" value={newValue} onChange={e=>setNewValue(e.target.value)} style={{width:80,fontSize:11,padding:'2px 4px',border:'1px solid var(--border)',borderRadius:4,background:'var(--surface-2)',color:'var(--text-primary)'}}/><button onClick={()=>handleSaveValue(p.id)} style={{fontSize:10,padding:'2px 6px',background:'#22c55e',color:'white',border:'none',borderRadius:4,cursor:'pointer'}}>OK</button><button onClick={()=>setEditingValueParcela(null)} style={{fontSize:10,padding:'2px 4px',background:'#ef4444',color:'white',border:'none',borderRadius:4,cursor:'pointer'}}>X</button></div>):(<span>{(pago && p.paid_amount != null && Math.abs(p.paid_amount - p.amount) > 0.01 ? formatBRL(p.paid_amount) : formatBRL(p.amount))}{p.status!=='pago'&&<button onClick={()=>{setEditingValueParcela(p.id);setNewValue(String(p.amount));}} title="Alterar valor" style={{background:'none',border:'none',cursor:'pointer',padding:2,color:'#f59e0b',display:'inline-flex',alignItems:'center'}}><Pencil size={12}/></button>}</span>)}
+                          {editingValueParcela===p.id?(<div style={{display:'flex',alignItems:'center',gap:4,justifyContent:'flex-end'}}><input type="number" step="0.01" value={newValue} onChange={e=>setNewValue(e.target.value)} style={{width:80,fontSize:11,padding:'2px 4px',border:'1px solid var(--border)',borderRadius:4,background:'var(--surface-2)',color:'var(--text-primary)'}}/><button onClick={()=>handleSaveValue(p.id)} style={{fontSize:10,padding:'2px 6px',background:'#22c55e',color:'white',border:'none',borderRadius:4,cursor:'pointer'}}>OK</button><button onClick={()=>setEditingValueParcela(null)} style={{fontSize:10,padding:'2px 4px',background:'#ef4444',color:'white',border:'none',borderRadius:4,cursor:'pointer'}}>X</button></div>):(<span>{(pago && p.paid_amount != null && Math.abs(p.paid_amount - p.amount) > 0.01 ? formatBRL(p.paid_amount) : formatBRL(p.amount))}</span>)}
                         </td>
  <td style={{ textAlign:'center' }}>
    <div style={{display:'flex',alignItems:'center',gap:4,justifyContent:'center'}}>
      {editingDateParcela === p.id ? (
        <div style={{display:'flex',alignItems:'center',gap:4}}><input type="date" value={newDate} onChange={e=>setNewDate(e.target.value)} style={{fontSize:11,padding:'2px 4px',border:'1px solid var(--border)',borderRadius:4,background:'var(--surface-2)',color:'var(--text-primary)'}}/><button onClick={()=>handleSaveDate(p.id)} style={{fontSize:10,padding:'2px 6px',background:'#22c55e',color:'white',border:'none',borderRadius:4,cursor:'pointer'}}>OK</button><button onClick={()=>setEditingDateParcela(null)} style={{fontSize:10,padding:'2px 4px',background:'#ef4444',color:'white',border:'none',borderRadius:4,cursor:'pointer'}}>X</button></div>
-     ) : (<><span style={{color:vencida?'#f87171':'inherit',fontWeight:vencida?700:400}}>{p.due_date?new Date(p.due_date+'T00:00:00').toLocaleDateString('pt-BR'):'--'}</span>{p.status!=='pago'&&<button onClick={()=>{setEditingDateParcela(p.id);setNewDate(p.due_date||'');}} title="Alterar data" style={{background:'none',border:'none',cursor:'pointer',padding:2,color:'#6366f1',display:'inline-flex',alignItems:'center'}}><Calendar size={12}/></button>}</>)}
+     ) : (<><span style={{color:vencida?'#f87171':'inherit',fontWeight:vencida?700:400}}>{p.due_date?new Date(p.due_date+'T00:00:00').toLocaleDateString('pt-BR'):'--'}</span></>)}
    </div>
  </td>
  <td style={{ textAlign:'center' }}>
@@ -1004,42 +1044,35 @@ export default function CrediarioPage() {
                           )}
                         </td>
                         <td>
-                          <div style={{ display:'flex', gap:5 }}>
-                            {!pago && (
-                              <button onClick={() => pagarParcela(p)} title="Receber"
-                                style={{ background:'rgba(34,197,94,.1)', border:'1px solid rgba(34,197,94,.2)', borderRadius:7, padding:'5px 8px', cursor:'pointer', color:'#22c55e', display:'flex', alignItems:'center' }}>
-                                <CheckCircle size={14}/>
+                          <div style={{ display:'flex', gap:5, alignItems:'center', position:'relative' }}>
+                            {!pago ? (
+                              <button onClick={() => pagarParcela(p)} title="Dar baixa nesta parcela"
+                                style={{ background:'rgba(34,197,94,.1)', border:'1px solid rgba(34,197,94,.3)', borderRadius:7, padding:'5px 10px', cursor:'pointer', color:'#22c55e', display:'flex', alignItems:'center', gap:4, fontSize:12, fontWeight:600, whiteSpace:'nowrap' }}>
+                                <CheckCircle size={14}/> Dar baixa
                               </button>
-                            )}
-                            <button onClick={() => abrirWhatsApp(p)} title="Cobrar via WhatsApp"
-                              style={{ background:'rgba(34,197,94,.1)', border:'1px solid rgba(34,197,94,.2)', borderRadius:7, padding:'5px 8px', cursor:'pointer', color:'#25D366', display:'flex', alignItems:'center' }}>
-                              <MessageCircle size={14}/>
-                            </button>
-                            <button onClick={() => handleCobrarAuto(p)} disabled={!podeCobrarAuto || enviandoCobranca.has(p.id)} title={podeCobrarAuto ? (cobranca ? `Ja cobrada (${JANELA_LABELS[cobranca.trigger_type] || cobranca.trigger_type} em ${new Date(cobranca.sent_at).toLocaleDateString('pt-BR')}) - enviar novamente` : 'Enviar cobranca via WhatsApp (registrada no historico)') : 'Disponivel apenas para parcelas pendentes com vencimento definido'}
-                        style={{ background: podeCobrarAuto?'rgba(239,68,68,.1)':'rgba(148,163,184,.06)', border:'1px solid ' + (podeCobrarAuto?'rgba(239,68,68,.2)':'rgba(148,163,184,.12)'), borderRadius:7, padding:'5px 8px', cursor: podeCobrarAuto?'pointer':'not-allowed', color: podeCobrarAuto?'#ef4444':'var(--text-muted)', display:'flex', alignItems:'center', opacity: podeCobrarAuto?0.9:0.4 }}>
-                      <Send size={14}/>
-                    </button>
-                    {pago ? (
-                      <button onClick={() => imprimirCarneIndividual(p)} title="Comprovante de Pagamento desta parcela"
-                                style={{ background:'rgba(34,197,94,.1)', border:'1px solid rgba(34,197,94,.2)', borderRadius:7, padding:'5px 8px', cursor:'pointer', color:'#22c55e', display:'flex', alignItems:'center' }}>
+                            ) : (
+                              <button onClick={() => imprimirCarneIndividual(p)} title="Comprovante de pagamento desta parcela"
+                                style={{ background:'transparent', border:'1px solid var(--border)', borderRadius:7, padding:'5px 8px', cursor:'pointer', color:'var(--text-muted)', display:'flex', alignItems:'center' }}>
                                 <Receipt size={14}/>
                               </button>
-                    ) : (
-                      // Recibo só depois da baixa (pedido do Carlos em 29/10/2026): antes dava para imprimir recibo de parcela não paga.
-                      <button disabled title="O recibo só pode ser impresso depois de dar baixa na parcela"
-                                style={{ background:'rgba(148,163,184,.06)', border:'1px solid rgba(148,163,184,.12)', borderRadius:7, padding:'5px 8px', cursor:'not-allowed', color:'var(--text-muted)', display:'flex', alignItems:'center', opacity:0.4 }}>
-                                <Printer size={14}/>
-                              </button>
-                    )}
-                       <button onClick={() => imprimirCarneCompleto(p)} title="Imprimir carne completo" style={{ background:'rgba(34,197,94,.1)', border:'1px solid rgba(34,197,94,.2)', borderRadius:7, padding:'5px 8px', cursor:'pointer', marginLeft:2 }}><span style={{fontSize:14}}>&#128196;</span></button>
-                       {pago && crediariosQuitadosIds.has(p.crediario_id) && (
-                         <button onClick={() => imprimirQuitacaoCrediario(p.crediario_id)} title="Emitir Termo de Quitacao (carne totalmente pago)"
-                           style={{ background:'rgba(59,130,246,.1)', border:'1px solid rgba(59,130,246,.2)', borderRadius:7, padding:'5px 8px', cursor:'pointer', color:'#3b82f6', display:'flex', alignItems:'center', marginLeft:2 }}>
-                           <BadgeCheck size={14}/>
-                         </button>
-                       )}
-                            {pago && (
-                              <button onClick={async () => {
+                            )}
+                            <button onClick={() => abrirWhatsApp(p)} title="Cobrar pelo WhatsApp"
+                              style={{ background:'transparent', border:'1px solid var(--border)', borderRadius:7, padding:'5px 8px', cursor:'pointer', color:'#25D366', display:'flex', alignItems:'center' }}>
+                              <MessageCircle size={14}/>
+                            </button>
+                            <button onClick={() => setMenuParcela(menuParcela === p.id ? null : p.id)} title="Mais opções"
+                              style={{ background:'transparent', border:'1px solid var(--border)', borderRadius:7, padding:'3px 10px', cursor:'pointer', color:'var(--text-muted)', fontSize:16, lineHeight:1 }}>⋯</button>
+                            {menuParcela === p.id && (<>
+                              <div onClick={() => setMenuParcela(null)} style={{ position:'fixed', inset:0, zIndex:40 }}/>
+                              <div style={{ position:'absolute', right:0, top:'100%', marginTop:4, zIndex:41, background:'var(--surface, #1e293b)', border:'1px solid var(--border)', borderRadius:8, padding:4, minWidth:220, boxShadow:'0 8px 24px rgba(0,0,0,.4)' }}>
+                                {([
+                                  podeCobrarAuto && [cobranca ? 'Enviar cobrança de novo' : 'Enviar cobrança (robô)', () => handleCobrarAuto(p)],
+                                  !pago && ['Alterar valor', () => { setEditingValueParcela(p.id); setNewValue(String(p.amount)); }],
+                                  !pago && ['Alterar vencimento', () => { setEditingDateParcela(p.id); setNewDate(p.due_date || ''); }],
+                                  ['Imprimir carnê completo', () => imprimirCarneCompleto(p)],
+                                  pago && crediariosQuitadosIds.has(p.crediario_id) && ['Termo de quitação', () => imprimirQuitacaoCrediario(p.crediario_id)],
+                                  !pago && [renegociados.has(p.crediario_id) ? 'Renegociar de novo' : 'Renegociar carnê', () => handleRenego(p.crediario_id)],
+                                  pago && ['Desfazer pagamento', async () => {
                                 if (!confirm('Desmarcar pagamento desta parcela?')) return;
                                 await supabase.from('crediario_parcelas').update({ status:'pendente', paid_at:null, paid_amount:null }).eq('id', p.id);
                                 // Reflete o desfazimento no lancamento correspondente de Financeiro
@@ -1052,19 +1085,8 @@ export default function CrediarioPage() {
                                 await supabase.from('baixas_log').delete().eq('tenant_id', tenantId).eq('parcela_id', p.id);
                                 await supabase.from('crediario').update({ status:'ativo' }).eq('id', p.crediario_id).eq('status', 'quitado');
                                 toast.success('Parcela desmarcada'); load();
-                              }} title="Desfazer pagamento / Retornar para Pendente"
-                                style={{ background:'rgba(248,113,113,.1)', border:'1px solid rgba(248,113,113,.2)', borderRadius:7, padding:'5px 8px', cursor:'pointer', color:'#f87171', display:'flex', alignItems:'center' }}>
-                                <Trash2 size={14}/>
-                              </button>
-     )}
-     {!pago && (
-       <button onClick={() => handleRenego(p.crediario_id)} title="Renegociar carne"
-         style={{ background:renegociados.has(p.crediario_id)?'rgba(99,102,241,.15)':'rgba(251,191,36,.1)', border:renegociados.has(p.crediario_id)?'1px solid rgba(99,102,241,.4)':'1px solid rgba(251,191,36,.3)',borderRadius:7, padding:'5px 8px', cursor:'pointer', color:renegociados.has(p.crediario_id)?'#818cf8':'#fbbf24', display:'flex', alignItems:'center', gap:4, fontSize:12 }}>
-         ↺ Renego
-       </button>
-     )}
-                            {!pago && (
-                              <button onClick={async () => {
+                              }, true],
+                                  !pago && ['Excluir parcela', async () => {
                                 if (!confirm('Excluir esta parcela permanentemente?')) return;
                                 // Corrigido 06/09/2026: excluir a parcela aqui nunca excluia o
                                 // lancamento espelhado em financial_transactions (Financeiro >
@@ -1075,11 +1097,16 @@ export default function CrediarioPage() {
                                 await supabase.from('financial_transactions').delete().eq('crediario_parcela_id', p.id);
                                 await supabase.from('crediario_parcelas').delete().eq('id', p.id);
                                 toast.success('Parcela excluida'); load();
-                              }} title="Excluir parcela"
-                                style={{ background:'rgba(248,113,113,.1)', border:'1px solid rgba(248,113,113,.2)', borderRadius:7, padding:'5px 8px', cursor:'pointer', color:'#f87171', display:'flex', alignItems:'center' }}>
-                                <Trash2 size={14}/>
-                              </button>
-                            )}
+                              }, true],
+                                ].filter(Boolean) as [string, () => void, boolean?][]).map(([label, acao, perigo]) => (
+                                  <button key={label} disabled={label.startsWith('Enviar') && enviandoCobranca.has(p.id)} onClick={() => { setMenuParcela(null); acao(); }}
+                                    style={{ display:'block', width:'100%', textAlign:'left', padding:'8px 12px', background:'none', border:'none', borderRadius:6, cursor:'pointer', fontSize:13, color: perigo ? '#f87171' : 'var(--text-primary, #fff)' }}
+                                    onMouseEnter={e => (e.currentTarget.style.background = 'rgba(255,255,255,.06)')} onMouseLeave={e => (e.currentTarget.style.background = 'none')}>
+                                    {label}
+                                  </button>
+                                ))}
+                              </div>
+                            </>)}
                           </div>
                         </td>
                       </tr>
@@ -1100,11 +1127,19 @@ export default function CrediarioPage() {
         )}
       </>)}
 
-      {aba === 'negativacao' && (
+      {aba === 'antigas' && (
+        <div style={{ display:'flex', gap:8, marginBottom:16 }}>
+          {([['negativar', 'Para negativar'], ['arquivo', 'Mais de 5 anos']] as ['negativar'|'arquivo', string][]).map(([v, label]) => (
+            <button key={v} onClick={()=>setParteAntigas(v)} style={{ padding:'6px 14px', borderRadius:20, fontSize:13, fontWeight:600, cursor:'pointer',
+              border:'1px solid ' + (parteAntigas===v ? '#6366f1' : 'var(--border)'), background: parteAntigas===v ? 'rgba(99,102,241,.15)' : 'none',
+              color: parteAntigas===v ? '#a5b4fc' : 'var(--text-muted)' }}>{label}</button>
+          ))}
+        </div>
+      )}
+      {aba === 'antigas' && parteAntigas === 'negativar' && (
         <div className="card" style={{ padding:24 }}>
-          <h3 style={{ fontSize:15, fontWeight:700, marginBottom:6 }}>Carnês com parcelas em atraso</h3>
-          <p style={{ fontSize:12, color:'var(--text-muted)', marginBottom:18 }}>
-            Use o histórico (Ouro/Prata/Bronze) para decidir quem realmente enviar ao Serasa — clientes que nunca atrasaram antes podem merecer uma conversa antes de negativar.
+          <p style={{ fontSize:12, color:'var(--text-muted)', marginBottom:14 }}>
+            Carnês em atraso. Antes de negativar, veja o histórico (Ouro/Prata/Bronze): quem nunca atrasou merece uma conversa.
           </p>
           <div style={{ position:'relative', marginBottom:18, maxWidth:340 }}>
             <Search size={15} style={{ position:'absolute', left:12, top:11, color:'var(--text-muted)' }}/>
@@ -1230,11 +1265,10 @@ export default function CrediarioPage() {
         </div>
       )}
 
-      {aba === 'arquivo' && (
+      {aba === 'antigas' && parteAntigas === 'arquivo' && (
         <div className="card" style={{ padding:24 }}>
-          <h3 style={{ fontSize:15, fontWeight:700, marginBottom:6 }}>Carnês com mais de 5 anos</h3>
-          <p style={{ fontSize:12, color:'var(--text-muted)', marginBottom:18 }}>
-            Dívidas prescritas (mais de 5 anos desde a última parcela) — não podem mais ser negativadas, mas ficam aqui só para consulta. Não entram na lista geral de parcelas nem nos totais do topo.
+          <p style={{ fontSize:12, color:'var(--text-muted)', marginBottom:14 }}>
+            Só para consulta: com mais de 5 anos desde a última parcela, não podem mais ser negativadas.
           </p>
           <div style={{ position:'relative', marginBottom:18, maxWidth:340 }}>
             <Search size={15} style={{ position:'absolute', left:12, top:11, color:'var(--text-muted)' }}/>
@@ -1289,7 +1323,7 @@ export default function CrediarioPage() {
                   <thead><tr style={{borderBottom:'1px solid var(--border)'}}><th style={{padding:'4px 6px',textAlign:'center'}}>Parc.</th><th style={{padding:'4px 6px',textAlign:'left'}}>Vencimento</th><th style={{padding:'4px 6px',textAlign:'right'}}>Valor</th><th style={{padding:'4px 6px',textAlign:'center'}}>Status</th></tr></thead>
                   <tbody>{renegoSummary.original.map((p:any,i:number)=>{
                     const atrasada=p.status!=='pago'&&p.due_date&&p.due_date<hoje;
-                    return <tr key={i} style={{borderBottom:'1px solid var(--border)'}}><td style={{padding:'4px 6px',textAlign:'center',fontWeight:600}}>{p.installment_number}/{renegoSummary.original.length}</td><td style={{padding:'4px 6px',color:atrasada?'#f87171':'var(--text-muted)'}}>{p.due_date?new Date(p.due_date+'T00:00:00').toLocaleDateString('pt-BR'):'--'}</td><td style={{padding:'4px 6px',textAlign:'right'}}>{editingValueParcela===p.id?(<div style={{display:'flex',alignItems:'center',gap:4}}><input type="number" step="0.01" value={newValue} onChange={e=>setNewValue(e.target.value)} style={{width:80,fontSize:11,padding:'2px 4px',border:'1px solid var(--border)',borderRadius:4,background:'var(--surface-2)',color:'var(--text-primary)'}}/><button onClick={()=>handleSaveValue(p.id)} style={{fontSize:10,padding:'2px 6px',background:'#22c55e',color:'white',border:'none',borderRadius:4,cursor:'pointer'}}>OK</button><button onClick={()=>setEditingValueParcela(null)} style={{fontSize:10,padding:'2px 4px',background:'#ef4444',color:'white',border:'none',borderRadius:4,cursor:'pointer'}}>X</button></div>):(<span>{Number(p.amount||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}{p.status!=='pago'&&<button onClick={()=>{setEditingValueParcela(p.id);setNewValue(String(p.amount));}} title="Alterar valor" style={{background:'none',border:'none',cursor:'pointer',padding:2,color:'#f59e0b',display:'inline-flex',alignItems:'center'}}><Pencil size={12}/></button>}</span>)}</td><td style={{padding:'4px 6px',textAlign:'center'}}><span style={{padding:'1px 7px',borderRadius:20,fontSize:10,fontWeight:700,background:p.status==='pago'?'rgba(34,197,94,.15)':atrasada?'rgba(248,113,113,.15)':'rgba(251,191,36,.15)',color:p.status==='pago'?'#22c55e':atrasada?'#f87171':'#fbbf24'}}>{p.status==='pago'?'Pago':atrasada?'Atrasada':'Aberta'}</span></td></tr>;
+                    return <tr key={i} style={{borderBottom:'1px solid var(--border)'}}><td style={{padding:'4px 6px',textAlign:'center',fontWeight:600}}>{p.installment_number}/{renegoSummary.original.length}</td><td style={{padding:'4px 6px',color:atrasada?'#f87171':'var(--text-muted)'}}>{p.due_date?new Date(p.due_date+'T00:00:00').toLocaleDateString('pt-BR'):'--'}</td><td style={{padding:'4px 6px',textAlign:'right'}}>{editingValueParcela===p.id?(<div style={{display:'flex',alignItems:'center',gap:4}}><input type="number" step="0.01" value={newValue} onChange={e=>setNewValue(e.target.value)} style={{width:80,fontSize:11,padding:'2px 4px',border:'1px solid var(--border)',borderRadius:4,background:'var(--surface-2)',color:'var(--text-primary)'}}/><button onClick={()=>handleSaveValue(p.id)} style={{fontSize:10,padding:'2px 6px',background:'#22c55e',color:'white',border:'none',borderRadius:4,cursor:'pointer'}}>OK</button><button onClick={()=>setEditingValueParcela(null)} style={{fontSize:10,padding:'2px 4px',background:'#ef4444',color:'white',border:'none',borderRadius:4,cursor:'pointer'}}>X</button></div>):(<span>{Number(p.amount||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</span>)}</td><td style={{padding:'4px 6px',textAlign:'center'}}><span style={{padding:'1px 7px',borderRadius:20,fontSize:10,fontWeight:700,background:p.status==='pago'?'rgba(34,197,94,.15)':atrasada?'rgba(248,113,113,.15)':'rgba(251,191,36,.15)',color:p.status==='pago'?'#22c55e':atrasada?'#f87171':'#fbbf24'}}>{p.status==='pago'?'Pago':atrasada?'Atrasada':'Aberta'}</span></td></tr>;
                   })}</tbody>
                 </table>
               </div>
@@ -1300,7 +1334,7 @@ export default function CrediarioPage() {
                   <thead><tr style={{borderBottom:'1px solid var(--border)'}}><th style={{padding:'4px 6px',textAlign:'center'}}>Parc.</th><th style={{padding:'4px 6px',textAlign:'left'}}>Vencimento</th><th style={{padding:'4px 6px',textAlign:'right'}}>Valor</th><th style={{padding:'4px 6px',textAlign:'center'}}>Status</th></tr></thead>
                   <tbody>{renegoSummary.novo.map((p:any,i:number)=>{
                     const atrasada=p.status!=='pago'&&p.due_date&&p.due_date<hoje;
-                    return <tr key={i} style={{borderBottom:'1px solid var(--border)'}}><td style={{padding:'4px 6px',textAlign:'center',fontWeight:600}}>{p.installment_number}/{renegoSummary.novo.length}</td><td style={{padding:'4px 6px',color:atrasada?'#f87171':'#6366f1'}}>{p.due_date?new Date(p.due_date+'T00:00:00').toLocaleDateString('pt-BR'):'--'}{atrasada?' ⚠️':''}</td><td style={{padding:'4px 6px',textAlign:'right'}}>{editingValueParcela===p.id?(<div style={{display:'flex',alignItems:'center',gap:4}}><input type="number" step="0.01" value={newValue} onChange={e=>setNewValue(e.target.value)} style={{width:80,fontSize:11,padding:'2px 4px',border:'1px solid var(--border)',borderRadius:4,background:'var(--surface-2)',color:'var(--text-primary)'}}/><button onClick={()=>handleSaveValue(p.id)} style={{fontSize:10,padding:'2px 6px',background:'#22c55e',color:'white',border:'none',borderRadius:4,cursor:'pointer'}}>OK</button><button onClick={()=>setEditingValueParcela(null)} style={{fontSize:10,padding:'2px 4px',background:'#ef4444',color:'white',border:'none',borderRadius:4,cursor:'pointer'}}>X</button></div>):(<span>{Number(p.amount||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}{p.status!=='pago'&&<button onClick={()=>{setEditingValueParcela(p.id);setNewValue(String(p.amount));}} title="Alterar valor" style={{background:'none',border:'none',cursor:'pointer',padding:2,color:'#f59e0b',display:'inline-flex',alignItems:'center'}}><Pencil size={12}/></button>}</span>)}</td><td style={{padding:'4px 6px',textAlign:'center'}}><span style={{padding:'1px 7px',borderRadius:20,fontSize:10,fontWeight:700,background:p.status==='pago'?'rgba(34,197,94,.15)':atrasada?'rgba(248,113,113,.15)':'rgba(99,102,241,.15)',color:p.status==='pago'?'#22c55e':atrasada?'#f87171':'#6366f1'}}>{p.status==='pago'?'Pago':atrasada?'Atrasada':'Aberta'}</span></td></tr>;
+                    return <tr key={i} style={{borderBottom:'1px solid var(--border)'}}><td style={{padding:'4px 6px',textAlign:'center',fontWeight:600}}>{p.installment_number}/{renegoSummary.novo.length}</td><td style={{padding:'4px 6px',color:atrasada?'#f87171':'#6366f1'}}>{p.due_date?new Date(p.due_date+'T00:00:00').toLocaleDateString('pt-BR'):'--'}{atrasada?' ⚠️':''}</td><td style={{padding:'4px 6px',textAlign:'right'}}>{editingValueParcela===p.id?(<div style={{display:'flex',alignItems:'center',gap:4}}><input type="number" step="0.01" value={newValue} onChange={e=>setNewValue(e.target.value)} style={{width:80,fontSize:11,padding:'2px 4px',border:'1px solid var(--border)',borderRadius:4,background:'var(--surface-2)',color:'var(--text-primary)'}}/><button onClick={()=>handleSaveValue(p.id)} style={{fontSize:10,padding:'2px 6px',background:'#22c55e',color:'white',border:'none',borderRadius:4,cursor:'pointer'}}>OK</button><button onClick={()=>setEditingValueParcela(null)} style={{fontSize:10,padding:'2px 4px',background:'#ef4444',color:'white',border:'none',borderRadius:4,cursor:'pointer'}}>X</button></div>):(<span>{Number(p.amount||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</span>)}</td><td style={{padding:'4px 6px',textAlign:'center'}}><span style={{padding:'1px 7px',borderRadius:20,fontSize:10,fontWeight:700,background:p.status==='pago'?'rgba(34,197,94,.15)':atrasada?'rgba(248,113,113,.15)':'rgba(99,102,241,.15)',color:p.status==='pago'?'#22c55e':atrasada?'#f87171':'#6366f1'}}>{p.status==='pago'?'Pago':atrasada?'Atrasada':'Aberta'}</span></td></tr>;
                   })}</tbody>
                 </table>
               </div>

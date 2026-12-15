@@ -25,11 +25,9 @@ export default function CorrigirTelefones({ tenantId }: { tenantId: string }) {
   const lista = filtro ? linhas.filter(l => l.motivo === filtro) : linhas;
   return (
     <div>
-      <div className="card" style={{ padding: 20, marginBottom: 16, borderLeft: '4px solid #f59e0b' }}>
-        <div style={{ fontWeight: 700 }}>{linhas.length} clientes devendo {brl(total)} não recebem cobrança por falta de telefone válido</div>
-        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-          Quando o cliente vier à loja (ou ligar), atualize o celular no cadastro. A partir daí o robô volta a cobrar e ele entra no Feirão.
-          Dívidas com mais de 5 anos não aparecem aqui.
+      <div className="card" style={{ padding: 20, marginBottom: 16, }}>
+        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+          Quando o cliente vier à loja ou ligar, atualize o celular no cadastro: o robô volta a cobrar. ({linhas.length} clientes, {brl(total)})
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
           {['', ...motivos].map(m => (

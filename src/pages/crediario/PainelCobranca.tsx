@@ -42,6 +42,9 @@ export default function PainelCobranca({ tenantId }: { tenantId: string }) {
   const [dados, setDados] = useState<Painel | null>(null);
   const [erro, setErro] = useState('');
   const [feirao, setFeirao] = useState<Feirao | null>(null);
+  const [detalhes, setDetalhes] = useState(false);
+  // 14/12/2026: acordos SEM entrada (o cliente nao pagou nada na hora) - quantos ja pagaram a 1a parcela do acordo.
+  const [semEntrada, setSemEntrada] = useState<{ total: number; pagaram: number; venceu: number } | null>(null);
 
   useEffect(() => {
     let vivo = true;
@@ -50,6 +53,18 @@ export default function PainelCobranca({ tenantId }: { tenantId: string }) {
       if (error) setErro(error.message); else setDados(data as Painel);
     });
     supabase.rpc('cobranca_painel_feirao', { p_tenant: tenantId }).then(({ data }) => { if (vivo && data) setFeirao(data as Feirao); });
+    (async () => {
+      const { data: ac } = await supabase.from('cobranca_acordos').select('crediario_novo_id').eq('tenant_id', tenantId)
+        .eq('status', 'fechado').eq('tipo', 'sem_entrada').not('crediario_novo_id', 'is', null);
+      const ids = (ac || []).map((a: any) => a.crediario_novo_id);
+      if (!ids.length) { if (vivo) setSemEntrada({ total: 0, pagaram: 0, venceu: 0 }); return; }
+      const { data: ps } = await supabase.from('crediario_parcelas').select('crediario_id, status, due_date')
+        .eq('tenant_id', tenantId).in('crediario_id', ids).eq('installment_number', 1);
+      const hoje = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Manaus' });
+      const l = ps || [];
+      if (vivo) setSemEntrada({ total: ids.length, pagaram: l.filter((p: any) => p.status === 'pago').length,
+        venceu: l.filter((p: any) => p.status !== 'pago' && p.status !== 'cancelado' && p.due_date < hoje).length });
+    })();
     return () => { vivo = false; };
   }, [tenantId]);
 
@@ -84,6 +99,23 @@ export default function PainelCobranca({ tenantId }: { tenantId: string }) {
 
   return (
     <div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(240px,1fr))', gap: 16, marginBottom: 12 }}>
+        <Card titulo={`Pagas em dia · ${ultimo ? nomeMes(ultimo.mes) : '-'}`} cor="var(--border)">
+          <div style={{ fontSize: 30, fontWeight: 800 }}>{pUlt ?? '-'}%</div>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>até 5 dias após o vencimento · meta {META}%</div>
+        </Card>
+        <Card titulo={`Recuperado em ${nomeMes(dados.hoje)}`} cor="var(--border)">
+          <div style={{ fontSize: 30, fontWeight: 800 }}>{formatBRL(recTotal)}</div>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>{recQtd} parcelas com 30+ dias de atraso</div>
+        </Card>
+        {feirao && <Card titulo="Feirão Limpa Nome (até 31/12)" cor="var(--border)">
+          <div style={{ fontSize: 30, fontWeight: 800 }}>{formatBRL(Number(feirao.recebido))}</div>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>{feirao.fechados} acordos · meta {formatBRL(META_FEIRAO.valor)} e {META_FEIRAO.acordos} acordos</div>
+        </Card>}
+      </div>
+      <button className="btn btn-secondary" style={{ marginBottom: 20 }} onClick={() => setDetalhes(!detalhes)}>{detalhes ? 'Esconder detalhes ▴' : 'Ver detalhes ▾'}</button>
+
+      {detalhes && (<>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(240px,1fr))', gap: 16, marginBottom: 20 }}>
         <Card titulo={`Pagas até 5 dias após o vencimento · ${ultimo ? nomeMes(ultimo.mes) : '-'}`} cor="#6366f1">
           <div style={{ fontSize: 30, fontWeight: 800, color: '#6366f1' }}>{pUlt ?? '-'}%</div>
@@ -150,6 +182,12 @@ export default function PainelCobranca({ tenantId }: { tenantId: string }) {
                 Por grupo: {feirao.por_grupo.map(g => `${g.grupo}: ${g.ofertas} ofertas, ${g.fechados} acordos, ${formatBRL(Number(g.recebido))}`).join(' · ')}
               </div>
             )}
+            {semEntrada && semEntrada.total > 0 && (
+              <div style={{ fontSize: 12, borderTop: '1px solid var(--border)', paddingTop: 10, marginTop: 10 }}>
+                <b>Acordos sem entrada:</b> {semEntrada.pagaram} de {semEntrada.total} já pagaram a 1ª parcela
+                {semEntrada.venceu > 0 && <span style={{ color: '#f87171' }}> · {semEntrada.venceu} com a 1ª parcela vencida e não paga</span>}
+              </div>
+            )}
             <div style={{ fontSize: 12, borderTop: '1px solid var(--border)', paddingTop: 10, marginTop: 10 }}>
               <b>Retorno da cobrança de atraso (90 dias):</b> {pR ?? '-'}% dos {ret.cobrados} clientes cobrados (30+ dias de atraso) pagaram alguma
               parcela depois da mensagem · outras óticas {pRo ?? '-'}% · meta 15% em fev/2027
@@ -209,6 +247,7 @@ export default function PainelCobranca({ tenantId }: { tenantId: string }) {
           })}
         </div>
       </div>
+      </>)}
     </div>
   );
 }

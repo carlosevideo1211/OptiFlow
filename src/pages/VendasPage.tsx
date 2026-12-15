@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import AvisoFeirao from './crediario/AvisoFeirao';
 import { useVisualNovo } from '../lib/visualNovo';
 import CaixaDoDia from '../components/CaixaDoDia';
 import { supabase } from '../lib/supabase';
@@ -984,6 +985,7 @@ export default function VendasPage() {
                   <input className="form-input" style={{ flex: 1 }} placeholder="Ou digite o nome *" value={customerName} onChange={e => { setCustomerName(e.target.value); setSelectedCustomer(''); }} />
                 </div>
                 )}
+                <AvisoFeirao customerId={selectedCustomer} />
               </div>
             </div>
 

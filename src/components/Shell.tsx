@@ -203,14 +203,22 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         .select('*', { count: 'exact', head: true })
         .eq('tenant_id', tenantId)
         .eq('status', 'pronta');
-      // (a variavel "today" que existia aqui nunca era usada na consulta
-      // logo abaixo — removida; era codigo morto, sem efeito real.)
-      const { count: parcCount } = await supabase
+      // 14/12/2026 (Carlos, telas limpas): o numero do Crediario contava TODAS as parcelas em aberto (2.962 na
+      // Castanho), ficava sempre la e ninguem olhava. Agora conta o que ha para fazer HOJE: parcelas que vencem hoje
+      // e, na loja com cobranca nova, as respostas dos clientes e os acordos do Feirao esperando o Pix.
+      const hojeLocal = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Manaus' });
+      const { count: vencemHoje } = await supabase
         .from('crediario_parcelas')
         .select('*', { count: 'exact', head: true })
         .eq('tenant_id', tenantId)
+        .eq('due_date', hojeLocal)
         .neq('status', 'pago')
         .neq('status', 'cancelado');
+      const [{ count: respCount }, { count: acordoCount }] = await Promise.all([
+        supabase.from('cobranca_respostas').select('id', { count: 'exact', head: true }).eq('tenant_id', tenantId).eq('status', 'pendente'),
+        supabase.from('cobranca_acordos').select('id', { count: 'exact', head: true }).eq('tenant_id', tenantId).eq('status', 'aguardando_pagamento'),
+      ]);
+      const parcCount = (vencemHoje || 0) + (respCount || 0) + (acordoCount || 0);
       const { data: tenant } = await supabase
         .from('tenants')
         .select('trial_end_date, status, plan, modulo_consultas_ativo, modulo_otica_ativo, whatsapp_canal, visual_novo, next_billing')

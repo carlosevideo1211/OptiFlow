@@ -930,3 +930,23 @@ MRR (Ativos) corrigido de R$ 550,00 para R$ 770,00.
   (parecia que comecava em 09/11). Agora: setas do mes + "Periodo" (De/Ate), carrega tudo do periodo (fetchAllRows,
   created_at pelo dia local), total "N baixas · R$ X recebido", botao "Imprimir / Baixar" (printDoc com Excel; nome da
   loja no topo). Sairam "Atualizar" e as colunas Saldo/Tipo (parcial aparece embaixo do valor pago). PUBLICADO.
+
+## Sessao 14/12/2026 (cont.) - Crediario e Feirao organizados (pedido do Carlos: telas limpas) - PUBLICADO
+- Financeiro reorganizado (commit 4e9b531) e Relatorios > Baixas Crediario com periodo/imprimir (commit 6d16ba9): publicados.
+- Crediario: 7 abas viraram 4. "Hoje" (so cobranca nova; abre nela) = RespostasCobranca + LigarHoje + Corrigir telefones
+  (linha que abre) - crediario/CobrancaHoje.tsx. "Parcelas" abre em "Recentes" (atraso ate 90 dias + vence nos proximos 30;
+  busca/datas/status ignoram); cartoes A receber (em dia) / Atrasado (ate 1 ano) / Recebido no mes + linha da divida
+  antiga; filtros em "Filtros"; linha da parcela = Dar baixa + WhatsApp + menu "⋯" (cobrar robo, alterar valor/data,
+  carne, quitacao, renegociar, desfazer, excluir). "Dividas antigas" = Para negativar | Mais de 5 anos. "Resultado" =
+  3 numeros + "Ver detalhes" (PainelCobranca) com a linha "Acordos sem entrada: X de Y pagaram a 1a parcela".
+- Numero do menu Crediario (Shell.tsx): era todas as parcelas em aberto (2.962); agora vencem hoje + respostas pendentes +
+  acordos esperando Pix.
+- Feirao: os 50%/30% a vista JA existiam (decisao de 11/11, sobre o valor original). Aviso no balcao
+  (crediario/AvisoFeirao.tsx, rpc cobranca_oferta, ate FIM_FEIRAO 2026-12-31) na ficha do cliente, Vendas e OS.
+  Acordos: so Conversar / Mais / Pagamento recebido; "esperando o cliente escolher" virou numero + "ver nomes".
+- Ligar hoje (migrations/20261214_ligar_hoje_pix_vencido.sql, APLICADA 14/12 com o ok do Carlos via
+  `npx supabase db query --remote --yes -f`): acordo aguardando_pagamento com Pix vencido entra com prioridade 2
+  "Aceitou o acordo e não pagou o Pix" (nada marca acordo como 'expirado'); "pagou parte" vem antes na mesma prioridade.
+- Nao feito (decisao do Carlos): reenvio da oferta em 24/12 aos ~330 que nao responderam (custo por mensagem; o sistema
+  nao guarda se a oferta foi lida).
+- Dado de 14/12: dos 4 acordos sem entrada fechados, so 1 pagou a 1a parcela (3 vencidas).

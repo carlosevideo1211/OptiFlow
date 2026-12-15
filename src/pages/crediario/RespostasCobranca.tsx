@@ -55,6 +55,8 @@ export default function RespostasCobranca({ tenantId, onVerCliente }: { tenantId
   const [acordos, setAcordos] = useState<Acordo[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [fechando, setFechando] = useState<string | null>(null);
+  const [maisAcordo, setMaisAcordo] = useState<string | null>(null);
+  const [verConversando, setVerConversando] = useState(false);
   const comp = useComprovantes(tenantId);
   const usuario = user?.name || user?.email || 'loja';
 
@@ -126,9 +128,6 @@ export default function RespostasCobranca({ tenantId, onVerCliente }: { tenantId
 
   return (
     <div>
-      <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 16 }}>
-        Respostas dos clientes ao WhatsApp oficial que o robô entendeu. O resto das mensagens continua na tela Mensagens.
-      </div>
       {(() => {
         const agora = Date.now();
         const esperando = acordos.filter(a => a.status === 'aguardando_pagamento');
@@ -169,8 +168,7 @@ export default function RespostasCobranca({ tenantId, onVerCliente }: { tenantId
           <div id="cob-acordos" className="card" style={{ padding: 20, marginBottom: 16, borderLeft: '4px solid #10b981', scrollMarginTop: 12 }}>
             <div style={{ fontWeight: 700 }}>Acordos do Feirão</div>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', margin: '4px 0 12px' }}>
-              O robô fecha o acordo com o cliente e manda o Pix da loja. Quando o Pix cair na conta, clique em "Pagamento recebido":
-              o carnê do acordo é criado sozinho e as parcelas antigas são canceladas.
+              Quando o Pix cair na conta, clique em "Pagamento recebido": o carnê do acordo é criado sozinho.
             </div>
             {esperando.map(a => {
               const venceu = a.expira_em && new Date(a.expira_em).getTime() < agora;
@@ -186,19 +184,28 @@ export default function RespostasCobranca({ tenantId, onVerCliente }: { tenantId
                       {venceu ? <b style={{ color: '#f87171' }}> · prazo do Pix venceu (pode confirmar se o cliente pagou)</b> : ''}
                     </div>
                   </div>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    <ComprovanteAcoes comp={comp} podeAnexar usuario={usuario} estilo={btn} cliente={clienteAcordo(a)} />
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                    {/* 14/12/2026 (telas limpas): a vista so o que se usa agora; o resto abre em "Mais". Os botoes ficam
+                        montados enquanto abertos (o Comprovante e o Conversar abrem janelas proprias). */}
+                    {maisAcordo === a.id && (<>
+                      <ComprovanteAcoes comp={comp} podeAnexar usuario={usuario} estilo={btn} cliente={clienteAcordo(a)} />
+                      {a.customers?.name && <button style={btn('#94a3b8')} onClick={() => onVerCliente(a.customers!.name)}>Ver parcelas</button>}
+                      <button style={btn('#f87171')} onClick={() => cancelarAcordo(a)}>Cancelar acordo</button>
+                    </>)}
+                    {maisAcordo !== a.id && comp.itensDe(clienteAcordo(a)).length > 0 && <ComprovanteAcoes comp={comp} podeAnexar={false} usuario={usuario} estilo={btn} cliente={clienteAcordo(a)} />}
                     <BotaoConversa tenantId={tenantId} estilo={btn} cliente={{ nome: a.customers?.name || 'Cliente', phone: a.phone, customer_id: a.customer_id, acordo_id: a.id, pixValor: a.pix_valor }} />
-                    {a.customers?.name && <button style={btn('#94a3b8')} onClick={() => onVerCliente(a.customers!.name)}>Ver parcelas</button>}
-                    <button style={btn('#22c55e')} disabled={fechando === a.id} onClick={() => pagamentoRecebido(a)}>{fechando === a.id ? 'Fechando...' : 'Pagamento recebido'}</button>
-                    <button style={btn('#f87171')} onClick={() => cancelarAcordo(a)}>Cancelar acordo</button>
+                    <button style={{ ...btn('#94a3b8'), border: '1px solid var(--border)' }} onClick={() => setMaisAcordo(maisAcordo === a.id ? null : a.id)}>{maisAcordo === a.id ? 'Menos' : 'Mais ▾'}</button>
+                    <button style={{ ...btn('#22c55e'), background: 'rgba(34,197,94,.12)' }} disabled={fechando === a.id} onClick={() => pagamentoRecebido(a)}>{fechando === a.id ? 'Fechando...' : 'Pagamento recebido'}</button>
                   </div>
                 </div>
               );
             })}
             {conversando.length > 0 && (
               <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '8px 0', borderTop: '1px solid var(--border)' }}>
-                Oferta enviada, esperando o cliente escolher: {conversando.map(a => a.customers?.name || 'cliente').join(', ')}
+                {/* 14/12/2026: eram 300+ nomes corridos na tela; agora o numero, e os nomes so para quem clicar. */}
+                Oferta enviada, esperando o cliente escolher: {conversando.length} ·{' '}
+                <a style={{ color: '#a5b4fc', cursor: 'pointer' }} onClick={() => setVerConversando(!verConversando)}>{verConversando ? 'esconder nomes' : 'ver nomes'}</a>
+                {verConversando && <div style={{ marginTop: 6 }}>{conversando.map(a => a.customers?.name || 'cliente').join(', ')}</div>}
               </div>
             )}
             {fechados.length > 0 && (

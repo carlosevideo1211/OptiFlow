@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import ReactDOM from 'react-dom';
 import { useAuth } from '../context/AuthContext';
+import AvisoFeirao from './crediario/AvisoFeirao';
 import { useVisualNovo } from '../lib/visualNovo';
 import { abrirDocumentoImprimivel } from '../utils/printDoc';
 import { supabase } from '../lib/supabase';
@@ -556,6 +557,7 @@ export default function ClientesPage() {
                           </div>
                         ))}
                       </div>
+                      <AvisoFeirao customerId={viewing.id} />
                       <div style={{ display:'flex', gap:8, flexWrap:'wrap' }}>
                         <button className="btn btn-primary" onClick={() => { setShowModal(false); navigate('/os', { state: { novaOS: true, cliente: { id: viewing.id, name: viewing.name } } }); }}>
                           <ShoppingCart size={15}/> Nova venda

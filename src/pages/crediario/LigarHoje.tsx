@@ -52,8 +52,7 @@ export default function LigarHoje({ tenantId }: { tenantId: string }) {
   return (
     <div>
       <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 12 }}>
-        Até 15 clientes por dia, por ordem de prioridade. Ligue, anote o resultado e o cliente sai da lista por 7 dias.
-        Promessa que vencer sem pagamento volta para o topo.
+        Ligue e anote o resultado: o cliente sai da lista por 7 dias.
       </div>
       {linhas.length === 0 && <div className="card" style={{ padding: 20, color: 'var(--text-muted)' }}>Ninguém para ligar hoje. 👍</div>}
       {linhas.map(l => {
