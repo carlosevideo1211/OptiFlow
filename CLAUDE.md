@@ -950,3 +950,9 @@ MRR (Ativos) corrigido de R$ 550,00 para R$ 770,00.
 - Nao feito (decisao do Carlos): reenvio da oferta em 24/12 aos ~330 que nao responderam (custo por mensagem; o sistema
   nao guarda se a oferta foi lida).
 - Dado de 14/12: dos 4 acordos sem entrada fechados, so 1 pagou a 1a parcela (3 vencidas).
+- ULTIMO AVISO DO FEIRAO (ok do Carlos 14/12): cobranca-acordo?acao=lembrete (&simular=1, &limite=50) reenvia o modelo
+  oferta_acordo_feirao com os valores do dia a quem LEU a 1a oferta (whatsapp_mensagens.status='read') e segue 'ofertado';
+  pula PARAR, quem nao deve mais, resposta pendente e quem ja recebeu mensagem automatica no dia; marca
+  cobranca_acordos.obs='lembrete_feirao' (1 vez); grava "[ultimo aviso do Feirão...]" em whatsapp_mensagens. Funcao
+  PUBLICADA 14/12. Cron (migrations/20261214_feirao_ultimo_aviso_cron.sql, APLICADA): feirao-ultimo-aviso-10/20/30,
+  24/12 9h10/9h20/9h30 Manaus, 50 por rodada. Simulacao 14/12: 132 candidatos, 124 receberiam. Depois de 31/12 nao manda.

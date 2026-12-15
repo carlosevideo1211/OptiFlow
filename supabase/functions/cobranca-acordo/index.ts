@@ -6,6 +6,10 @@
 //   POST ?acao=lote[&tenant=<id>][&simular=1]     -> envio do dia (pg_cron): para cada loja com tenants.feirao_envio
 //        'enviar' manda ate tenants.feirao_por_dia ofertas na ordem aprovada (cobranca_feirao_candidatos);
 //        'espelho' (ou simular=1) so devolve a lista, sem mandar. So de segunda a sabado, 8h-20h de Manaus.
+//   POST ?acao=lembrete&tenant=<id>[&simular=1][&limite=50] -> ULTIMO AVISO do Feirao (14/12/2026, ok do Carlos para
+//        preparar): reenvia a mesma oferta, com os valores de hoje, a quem LEU a 1a oferta (whatsapp_mensagens.status
+//        'read') e nao respondeu (acordo ainda 'ofertado'). Uma vez por cliente (marca obs='lembrete_feirao').
+//        Usa o acordo que ja existe (o webhook recalcula os valores quando o cliente escolhe).
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 
 const SUPABASE_URL = "https://fkwamdnstrbvgheosalz.supabase.co";
@@ -72,6 +76,57 @@ async function ofertar(tenant: string, customer: string, enviar: boolean, grupo:
   return { ok: true, acordo: ac?.id, ...resumo };
 }
 
+// Ultimo aviso do Feirao para 1 acordo 'ofertado'. Reaproveita a conta de ofertar(), sem criar acordo novo.
+async function lembrar(tenant: string, ac: { id: string; customer_id: string }, enviar: boolean): Promise<Record<string, unknown>> {
+  const [ss] = await db(`store_settings?tenant_id=eq.${tenant}&select=wa_phone_id,name&limit=1`);
+  const [t] = await db(`tenants?id=eq.${tenant}&select=company_name&limit=1`);
+  const [c] = await db(`customers?id=eq.${ac.customer_id}&tenant_id=eq.${tenant}&select=id,name,phone,whatsapp,whatsapp_opt_out&limit=1`);
+  if (!c) return { erro: "cliente nao encontrado" };
+  if (c.whatsapp_opt_out) return { erro: "cliente pediu PARAR" };
+  const o = await db("rpc/cobranca_oferta", { method: "POST", body: JSON.stringify({ p_tenant: tenant, p_customer: ac.customer_id }) });
+  if (!o.qtd) return { erro: "nao deve mais nada vencido" };
+  const original = Number(o.original), atualizado = Math.round((original + Number(o.juros)) * 100) / 100;
+  const nE = Math.max(1, Math.min(4, Math.floor(original / 100)));
+  const nome = String(c.name || "").trim().split(/\s+/)[0] || "cliente";
+  const params = [nome, `${ss?.name || t?.company_name || "loja"}, no ${FEIRAO}`, "31/12", fmt(atualizado), fmt(Number(o.vista)), String(nE)];
+  const resumo = { cliente: c.name, atualizado, vista: Number(o.vista) };
+  if (!enviar) return { simular: true, ...resumo };
+  const fone = String(c.whatsapp || c.phone || "").replace(/\D/g, "");
+  if (fone.length < 10 || !ss?.wa_phone_id) return { erro: "sem telefone ou loja sem WhatsApp oficial" };
+  const para = fone.startsWith("55") ? fone : `55${fone}`;
+  // marca ANTES de mandar: se cair no meio, o mesmo cliente nao recebe duas vezes
+  await db(`cobranca_acordos?id=eq.${ac.id}&status=eq.ofertado`, { method: "PATCH", body: JSON.stringify({ obs: "lembrete_feirao" }) });
+  const r = await fetch(`https://graph.facebook.com/${META_V}/${ss.wa_phone_id}/messages`, {
+    method: "POST", headers: { Authorization: `Bearer ${META_TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", to: para, type: "template", template: {
+      name: "oferta_acordo_feirao", language: { code: "pt_BR" },
+      components: [{ type: "body", parameters: params.map((x) => ({ type: "text", text: x })) }] } }),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) return { erro: `Meta: ${d?.error?.message || r.status}`, ...resumo };
+  await db(`cobranca_acordos?id=eq.${ac.id}`, { method: "PATCH", body: JSON.stringify({
+    parcelas_originais: o.ids, valor_original: original, valor_juros: o.juros, valor_vista: o.vista }) });
+  const texto = `[ultimo aviso do ${FEIRAO}] Olá ${params[0]}, aqui é da ${params[1]}. Até ${params[2]} você pode quitar seu débito de R$ ${params[3]} por R$ ${params[4]} à vista no Pix, ou parcelar em até ${params[5]}x.`;
+  await db("whatsapp_mensagens", { method: "POST", body: JSON.stringify({ tenant_id: tenant, phone: para, direcao: "out", tipo: "template",
+    texto, enviado_por: "robo", meta_message_id: d?.messages?.[0]?.id || null, status: "sent" }) });
+  return { ok: true, ...resumo };
+}
+
+// Quem recebe o ultimo aviso: acordo ainda 'ofertado', sem aviso antes, cuja 1a oferta foi LIDA.
+async function candidatosLembrete(tenant: string, limite: number) {
+  const acs = await db(`cobranca_acordos?tenant_id=eq.${tenant}&status=eq.ofertado&obs=is.null&select=id,customer_id,phone&order=valor_original.desc&limit=2000`);
+  const lidas = await db(`whatsapp_mensagens?tenant_id=eq.${tenant}&direcao=eq.out&status=eq.read&texto=like.${encodeURIComponent("[oferta do " + FEIRAO + "]*")}&select=phone&limit=5000`);
+  const leu = new Set((lidas || []).map((m: { phone: string }) => m.phone));
+  // nao manda para quem tem resposta esperando a loja
+  const resp = await db(`cobranca_respostas?tenant_id=eq.${tenant}&status=eq.pendente&select=customer_id&limit=2000`);
+  const esperando = new Set((resp || []).map((r: { customer_id: string }) => r.customer_id));
+  // regra da cobranca nova: no maximo 1 mensagem automatica por cliente por dia
+  const inicio = new Date(new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10) + "T04:00:00Z").toISOString();
+  const hoje = await db(`whatsapp_triggers_log?tenant_id=eq.${tenant}&sent_at=gte.${inicio}&select=customer_id&limit=5000`);
+  const jaHoje = new Set((hoje || []).map((r: { customer_id: string }) => r.customer_id));
+  return (acs || []).filter((a: { phone: string; customer_id: string }) => leu.has(a.phone) && !esperando.has(a.customer_id) && !jaHoje.has(a.customer_id)).slice(0, limite);
+}
+
 serve(async (req) => {
   if (!CRON_SECRET || req.headers.get("x-cron-secret") !== CRON_SECRET) return json({ error: "Nao autorizado" }, 401);
   const u = new URL(req.url);
@@ -106,6 +161,22 @@ serve(async (req) => {
         saida.push({ loja: l.company_name, modo, ja_enviadas_hoje: hoje?.length || 0, nesta_rodada: resultados.length, resultados });
       }
       return json({ ok: true, lojas: saida });
+    }
+
+    if (acao === "lembrete") {
+      if (!tenant) return json({ error: "informe tenant" }, 400);
+      const simular = u.searchParams.get("simular") === "1";
+      const limite = Math.min(200, Number(u.searchParams.get("limite") || 50));
+      const hojeManaus = new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10);
+      if (!simular && hojeManaus > VALIDADE) return json({ ok: true, feirao_acabou: true });
+      const cand = await candidatosLembrete(tenant, simular ? 2000 : limite);
+      const resultados: unknown[] = [];
+      for (const ac of cand) {
+        resultados.push(await lembrar(tenant, ac, !simular));
+        if (!simular) await new Promise((ok) => setTimeout(ok, 500 + Math.random() * 700));
+      }
+      const enviados = resultados.filter((x: any) => x.ok).length;
+      return json({ ok: true, simular, candidatos: cand.length, enviados, resultados });
     }
 
     const customer = u.searchParams.get("customer") || "";
