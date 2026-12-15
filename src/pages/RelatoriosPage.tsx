@@ -434,7 +434,7 @@ export default function RelatoriosPage() {
       {abaAtiva === 'recebimentos' && <RecebimentosTab loja={storeSettings} />}
       {abaAtiva === 'baixas' && (
         (user as any)?.role === 'master' || (user as any)?.role === 'Gerente' || (user as any)?.cargo === 'Gerente' ?
-        <BaixasTab /> :
+        <BaixasTab loja={storeSettings} /> :
         <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
           <div style={{ fontSize: 40, marginBottom: 16 }}>🔒</div>
           <p>Acesso restrito a Gerentes e Administradores.</p>

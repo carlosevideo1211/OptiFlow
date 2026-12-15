@@ -926,3 +926,7 @@ MRR (Ativos) corrigido de R$ 550,00 para R$ 770,00.
 - BUG de data corrigido: totais do mes e "pago em" usam diaManaus(paid_at) (paid_at e UTC; depois das 20h caia no dia/mes
   seguinte). Tambem em despesas.despesasDoMes.
 - Conferido no navegador local (dados reais, so olhando). AINDA NAO PUBLICADO (aguarda o ok do Carlos).
+- 14/12/2026 (cont.): aba Relatorios > Baixas Crediario (BaixasTab.tsx): antes mostrava so as ULTIMAS 200 baixas
+  (parecia que comecava em 09/11). Agora: setas do mes + "Periodo" (De/Ate), carrega tudo do periodo (fetchAllRows,
+  created_at pelo dia local), total "N baixas · R$ X recebido", botao "Imprimir / Baixar" (printDoc com Excel; nome da
+  loja no topo). Sairam "Atualizar" e as colunas Saldo/Tipo (parcial aparece embaixo do valor pago). PUBLICADO.
