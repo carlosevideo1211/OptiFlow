@@ -259,7 +259,7 @@ export default function CadastrosPage() {
       if (!funcForm.name.trim()) { toast.error('Nome obrigatório'); return; }
     setSavingFunc(true);
     try {
-      const payload = { name: funcForm.name, cargo: funcForm.cargo, cpf: funcForm.cpf, phone: funcForm.phone, email: funcForm.email, perfil_id: funcForm.perfil_id || null, tenant_id: tenantId, active: true } as any;
+      const payload = { name: funcForm.name, cargo: funcForm.cargo, cpf: funcForm.cpf, phone: funcForm.phone, email: funcForm.email, comissao: Number(funcForm.comissao) || 0, perfil_id: funcForm.perfil_id || null, tenant_id: tenantId, active: true } as any;
       if (funcForm.access_password && funcForm.access_password.trim()) {
         payload.access_password = await hashPassword(funcForm.access_password.trim());
       } else if (!editingFunc) {
