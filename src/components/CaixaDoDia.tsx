@@ -16,6 +16,7 @@ const FORMAS: Record<string, string> = {
   transferencia: 'Transferência', boleto: 'Boleto', crediario: 'Não informada', '': 'Não informada',
 };
 const FORMAS_SAIDA = ['dinheiro', 'pix', 'debito', 'transferencia'];
+const FORMAS_ENTRADA = ['dinheiro', 'pix', 'debito', 'credito', 'transferencia'];
 
 interface Mov { id: string; em: string; hora: string; descricao: string; valor: number; forma: string; tipo: 'entrada' | 'saida'; origem: string; }
 interface Caixa {
@@ -39,6 +40,7 @@ export default function CaixaDoDia({ onMudou }: { onMudou?: () => void } = {}) {
   const [obs, setObs] = useState('');
   const [salvando, setSalvando] = useState(false);
   const [saida, setSaida] = useState({ descricao: '', valor: '', forma: 'dinheiro' });
+  const [entradaAvulsa, setEntradaAvulsa] = useState({ descricao: '', valor: '', forma: 'dinheiro' });
   const [loja, setLoja] = useState<any>(null);
   // contas pagas pelo banco no dia (aluguel, contas fixas...): não passaram pela gaveta, ficam fora do caixa
   const [peloBanco, setPeloBanco] = useState({ qtd: 0, valor: 0 });
@@ -148,6 +150,22 @@ export default function CaixaDoDia({ onMudou }: { onMudou?: () => void } = {}) {
     if (error) { toast.error('Erro ao lançar a saída: ' + error.message); return; }
     toast.success('Saída lançada');
     setSaida({ descricao: '', valor: '', forma: 'dinheiro' });
+    carregar();
+    onMudou?.();
+  };
+
+  // 16/12/2026 (Carlos): entrada que não vem de OS/venda (conserto, ajuste de armação, reforço de troco...)
+  const lancarEntrada = async () => {
+    const valor = num(entradaAvulsa.valor);
+    if (!entradaAvulsa.descricao.trim() || valor <= 0) { toast.error('Informe a descrição e o valor da entrada'); return; }
+    if (data !== toLocalDateStr()) { toast.error('Entradas só podem ser lançadas no caixa de hoje'); return; }
+    const { error } = await supabase.from('financial_transactions').insert([{
+      tenant_id: tenantId, type: 'receita', description: entradaAvulsa.descricao.trim(), category: 'Entrada de caixa',
+      amount: valor, due_date: data, paid_at: new Date().toISOString(), status: 'pago', payment_method: entradaAvulsa.forma,
+    }]);
+    if (error) { toast.error('Erro ao lançar a entrada: ' + error.message); return; }
+    toast.success('Entrada lançada');
+    setEntradaAvulsa({ descricao: '', valor: '', forma: 'dinheiro' });
     carregar();
     onMudou?.();
   };
@@ -269,6 +287,16 @@ export default function CaixaDoDia({ onMudou }: { onMudou?: () => void } = {}) {
               </select>
             </div>
             <button className="btn btn-secondary" style={{ color: '#f87171' }} onClick={lancarSaida} disabled={data !== toLocalDateStr()}>Lançar saída</button>
+            <div style={{ borderTop: '1px solid var(--border)', margin: '14px 0 10px' }} />
+            <div style={{ fontWeight: 700, marginBottom: 10 }}>➕ Lançar entrada (fora de venda ou OS)</div>
+            <input className="form-input" value={entradaAvulsa.descricao} onChange={e => setEntradaAvulsa(s => ({ ...s, descricao: e.target.value }))} placeholder="Descrição (ex.: conserto, ajuste de armação)" style={{ marginBottom: 8 }} />
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
+              <input className="form-input" inputMode="decimal" value={entradaAvulsa.valor} onChange={e => setEntradaAvulsa(s => ({ ...s, valor: e.target.value }))} placeholder="Valor (R$)" />
+              <select className="form-input" value={entradaAvulsa.forma} onChange={e => setEntradaAvulsa(s => ({ ...s, forma: e.target.value }))}>
+                {FORMAS_ENTRADA.map(f => <option key={f} value={f}>{FORMAS[f] || f}</option>)}
+              </select>
+            </div>
+            <button className="btn btn-secondary" style={{ color: '#22c55e' }} onClick={lancarEntrada} disabled={data !== toLocalDateStr()}>Lançar entrada</button>
           </div>
         </div>
 
