@@ -25,12 +25,13 @@ export function LerExtrato({ aoFechar, aoLancar }: { aoFechar: () => void; aoLan
   const [res, setRes] = useState<{ faltam: Linha[]; jaLancados: number; foraDaConta: number; ignoradas: number } | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [, setVersao] = useState(0);
-  // 16/12/2026: a conta do laboratório (e o "Passei para o laboratório") só aparece na loja que tem a conta do lab ligada
+  // 16/12/2026: a conta do laboratório (e o "Passei para o laboratório") só aparece com o botão
+  // "Conta separada do laboratório" ligado em Configurações (store_settings.conta_lab_ativa)
   const [temLab, setTemLab] = useState(false);
   useEffect(() => {
     if (!tenantId) return;
-    supabase.from('lab_ajustes').select('caixa_inicio').eq('tenant_id', tenantId).maybeSingle()
-      .then(({ data }) => setTemLab(!!(data as any)?.caixa_inicio));
+    supabase.from('store_settings').select('conta_lab_ativa').eq('tenant_id', tenantId).maybeSingle()
+      .then(({ data }) => setTemLab(!!(data as any)?.conta_lab_ativa));
   }, [tenantId]);
   const mexe = (l: Linha, m: Partial<Linha>) => { Object.assign(l, m); setVersao(v => v + 1); };
 
@@ -64,7 +65,7 @@ export function LerExtrato({ aoFechar, aoLancar }: { aoFechar: () => void; aoLan
         fetchAllRows<any>((rf, rt) => supabase.from('extrato_regras').select('conta, chave, acao, categoria').eq('tenant_id', tenantId).range(rf, rt)),
         supabase.from('lab_ajustes').select('caixa_inicio').eq('tenant_id', tenantId).maybeSingle(),
       ]);
-      if (conta === 'lab' && !(aj.data as any)?.caixa_inicio) throw new Error('A conta do laboratório não está ligada nesta loja.');
+      if (conta === 'lab' && !(aj.data as any)?.caixa_inicio) throw new Error('A conta do laboratório ainda não tem data de início. Fale com o suporte do OptiFlow.');
       setRes(separar({ conta, movs, lancs: lancs.map(l => ({ ...l, amount: Number(l.amount) })),
         labMovs: labMovs.map(m => ({ ...m, valor: Number(m.valor) })), regras, desde: conta === 'lab' ? (aj.data as any).caixa_inicio : null }));
     } catch (e: any) { toast.error(String(e?.message || e)); }
@@ -100,7 +101,7 @@ export function LerExtrato({ aoFechar, aoLancar }: { aoFechar: () => void; aoLan
           <div style={{ fontSize: 13, marginBottom: 6 }}>De qual conta é o extrato?</div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
             <button style={chip(conta === 'loja')} onClick={() => { setConta('loja'); setRes(null); }}>🏪 Conta da loja</button>
-            <button style={chip(conta === 'lab')} onClick={() => { setConta('lab'); setRes(null); }}>🔬 Conta do laboratório (Nubank)</button>
+            <button style={chip(conta === 'lab')} onClick={() => { setConta('lab'); setRes(null); }}>🔬 Conta do laboratório</button>
           </div></>}
           <label className="btn btn-primary" style={{ display: 'inline-block', cursor: lendo ? 'wait' : 'pointer' }}>
             {lendo ? 'Lendo o extrato…' : '📄 Escolher o arquivo'}

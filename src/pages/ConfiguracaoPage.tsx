@@ -283,6 +283,7 @@ export default function ConfiguracaoPage() {
               <div style={{ fontSize:11, color:'#9ca3af', textAlign:'center' }}>Este é o cabeçalho que aparece nos comprovantes e carnês</div>
             </div>
           </div>
+          <ContaLabLiga tenantId={tenantId} />
         </div>
       )}
 
@@ -477,3 +478,39 @@ export default function ConfiguracaoPage() {
   );
 }
 
+
+// 16/12/2026 (pedido do Carlos): liga/desliga a "Conta separada do laboratório" (store_settings.conta_lab_ativa).
+// Ligado: o "Ler extrato" mostra "Conta do laboratório" e "Passei para o laboratório". Salva na hora.
+function ContaLabLiga({ tenantId }: { tenantId: string | null | undefined }) {
+  const [ligado, setLigado] = useState<boolean | null>(null);
+  const [salvando, setSalvando] = useState(false);
+  useEffect(() => {
+    if (!tenantId) return;
+    supabase.from('store_settings').select('conta_lab_ativa').eq('tenant_id', tenantId).maybeSingle()
+      .then(({ data }) => setLigado(!!(data as any)?.conta_lab_ativa));
+  }, [tenantId]);
+  const trocar = async () => {
+    if (!tenantId || ligado === null || salvando) return;
+    setSalvando(true);
+    const novo = !ligado;
+    const { error } = await supabase.from('store_settings').update({ conta_lab_ativa: novo }).eq('tenant_id', tenantId);
+    setSalvando(false);
+    if (error) { toast.error('Não foi possível salvar: ' + error.message); return; }
+    setLigado(novo);
+    toast.success(novo ? 'Conta do laboratório ligada' : 'Conta do laboratório desligada');
+  };
+  if (ligado === null) return null;
+  return (
+    <div className="card" style={{ padding:24, display:'flex', alignItems:'center', justifyContent:'space-between', gap:16 }}>
+      <div>
+        <h3 style={{ fontSize:15, fontWeight:700, marginBottom:4 }}>🔬 Conta separada do laboratório</h3>
+        <div style={{ fontSize:13, color:'var(--text-muted)' }}>Ligado: o "Ler extrato" mostra a conta do laboratório.</div>
+      </div>
+      <button type="button" onClick={trocar} disabled={salvando} aria-pressed={ligado} title={ligado ? 'Desligar' : 'Ligar'}
+        style={{ flexShrink:0, width:52, height:28, borderRadius:14, border:'none', cursor:'pointer', position:'relative',
+          background: ligado ? '#22c55e' : 'rgba(148,163,184,.35)', transition:'background .2s' }}>
+        <span style={{ position:'absolute', top:3, left: ligado ? 27 : 3, width:22, height:22, borderRadius:11, background:'#fff', transition:'left .2s' }}/>
+      </button>
+    </div>
+  );
+}
