@@ -202,6 +202,7 @@ interface Escolha { nome: string; produto?: ProdutoLente; obs?: string }
 
 const ehMultifocal = (p: ProdutoLente) => /multifoc|progress/i.test(p.name);
 const ehAsferica = (p: ProdutoLente) => /asf[eé]ric/i.test(p.name);
+const ehDigitalVS = (p: ProdutoLente) => /digital|free ?form|relax/i.test(p.name);
 function indiceDe(p: ProdutoLente): number | null {
   if (p.refractive_index) return Number(p.refractive_index);
   const m = p.name.match(/\b1[.,](50|5|53|56|59|60|6|61|67|74)\b/);
@@ -241,69 +242,10 @@ function CorteLente({ id, centro, borda, maior }: { id: string; centro: number; 
   );
 }
 
-// Cena "longe · meio · perto" desenhada (sem foto): prédios, computador, livro.
-function CenaMultifocal() {
-  return (
-    <g>
-      <rect width="400" height="150" fill="#bae6fd" /><rect width="400" height="40" fill="#7dd3fc" />
-      <rect x="30" y="70" width="40" height="80" fill="#64748b" /><rect x="80" y="50" width="34" height="100" fill="#475569" />
-      <rect x="290" y="60" width="44" height="90" fill="#475569" /><rect x="340" y="82" width="36" height="68" fill="#64748b" />
-      <g fill="#fef08a"><rect x="38" y="80" width="8" height="8" /><rect x="54" y="80" width="8" height="8" /><rect x="88" y="62" width="8" height="8" /><rect x="300" y="72" width="8" height="8" /><rect x="316" y="72" width="8" height="8" /></g>
-      <rect y="150" width="400" height="110" fill="#e2e8f0" />
-      <rect x="125" y="160" width="150" height="88" rx="6" fill="#1e293b" /><rect x="133" y="168" width="134" height="72" fill="#38bdf8" />
-      <g fill="#e0f2fe"><rect x="141" y="178" width="70" height="6" /><rect x="141" y="192" width="110" height="6" /><rect x="141" y="206" width="90" height="6" /><rect x="141" y="220" width="60" height="6" /></g>
-      <rect y="260" width="400" height="140" fill="#d6a978" />
-      <rect x="120" y="282" width="160" height="104" rx="4" fill="#fffbeb" /><path d="M200 282 V386" stroke="#d6d3d1" strokeWidth="2" />
-      <g fill="#57534e"><rect x="132" y="298" width="56" height="4" /><rect x="132" y="310" width="50" height="4" /><rect x="132" y="322" width="56" height="4" /><rect x="132" y="334" width="44" height="4" /><rect x="212" y="298" width="56" height="4" /><rect x="212" y="310" width="52" height="4" /><rect x="212" y="322" width="56" height="4" /><rect x="212" y="334" width="40" height="4" /></g>
-    </g>
-  );
-}
-const ARO_MF = 'M30 70 Q200 0 370 70 L352 330 Q200 410 48 330 Z';
-// laterais embaçadas: quanto melhor a lente, mais baixo começa o embaçado e mais largo é o corredor
-const EMBACADO: Record<Nivel, string> = {
-  comum: 'M0 150 Q140 175 175 260 L160 400 L0 400 Z M400 150 Q260 175 225 260 L240 400 L400 400 Z',
-  intermediaria: 'M0 185 Q115 210 140 295 L128 400 L0 400 Z M400 185 Q285 210 260 295 L272 400 L400 400 Z',
-  premium: 'M0 215 Q90 250 110 330 L95 400 L0 400 Z M400 215 Q310 250 290 330 L305 400 L400 400 Z',
-};
-function LenteMultifocal({ nivel }: { nivel: Nivel }) {
-  const id = 'mf-' + nivel;
-  return (
-    <svg viewBox="0 0 400 400" style={{ width: '100%', height: 'min(46vh, 400px)' }}>
-      <defs>
-        <filter id={id + '-emb'}><feGaussianBlur stdDeviation="7" /></filter>
-        <clipPath id={id + '-aro'}><path d={ARO_MF} /></clipPath>
-        <mask id={id + '-m'}><rect width="400" height="400" fill="#000" /><path d={EMBACADO[nivel]} fill="#fff" filter={`url(#${id}-emb)`} /></mask>
-      </defs>
-      <g clipPath={`url(#${id}-aro)`}>
-        <CenaMultifocal />
-        <g mask={`url(#${id}-m)`}><g filter={`url(#${id}-emb)`}><CenaMultifocal /></g><rect width="400" height="400" fill="#94a3b8" fillOpacity={0.35} /></g>
-      </g>
-      <path d={ARO_MF} fill="none" stroke="#e2e8f0" strokeWidth={5} />
-    </svg>
-  );
-}
-
-// Visão simples: grade vista por uma lente comum (curva nas bordas) x asférica (quase reta)
-function LenteGrade({ curva }: { curva: number }) {
-  const linhas: string[] = [];
-  const pt = (x: number, y: number) => {
-    const dx = (x - 200) / 200, dy = (y - 150) / 150, f = 1 + curva * (dx * dx + dy * dy);
-    return `${(200 + dx * 200 * f).toFixed(1)},${(150 + dy * 150 * f).toFixed(1)}`;
-  };
-  for (let i = 0; i <= 10; i++) {
-    const v: string[] = [], h: string[] = [];
-    for (let j = 0; j <= 20; j++) { v.push(pt(i * 40, j * 15)); h.push(pt(j * 20, i * 30)); }
-    linhas.push(v.join(' '), h.join(' '));
-  }
-  const id = 'vs-' + String(curva).replace('.', '');
-  return (
-    <svg viewBox="0 0 400 300" style={{ width: '100%', height: 'min(38vh, 300px)' }}>
-      <defs><clipPath id={id}><ellipse cx="200" cy="150" rx="185" ry="135" /></clipPath></defs>
-      <rect width="400" height="300" fill="#f8fafc" clipPath={`url(#${id})`} />
-      <g clipPath={`url(#${id})`}>{linhas.map((l, i) => <polyline key={i} points={l} fill="none" stroke="#1e293b" strokeWidth={2} />)}</g>
-      <ellipse cx="200" cy="150" rx="185" ry="135" fill="none" stroke="#e2e8f0" strokeWidth={5} />
-    </svg>
-  );
+// Desenho da armação com a área nítida (linha pontilhada), em public/vitrine/lente-*.jpg (16/12/2026).
+// Só imagens, sem nome de marca: o nome e o preço vêm do estoque de cada ótica.
+function FotoLente({ src }: { src: string }) {
+  return <img src={src} alt="" style={{ width: '100%', height: 'auto', maxHeight: 'min(44vh, 380px)', objectFit: 'contain', background: '#fff', borderRadius: 14, margin: '10px 0', display: 'block' }} />;
 }
 
 const CORES_FOTO = [
@@ -336,11 +278,12 @@ function Lado({ titulo, sub, sel, onClick, children }: { titulo: string; sub?: s
 }
 const btnGrau: React.CSSProperties = { width: 44, height: 44, borderRadius: 12, background: '#1e293b', border: '1px solid #334155', color: '#cbd5e1', fontSize: 26, fontWeight: 700, cursor: 'pointer' };
 const grade2: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 24, padding: '18px 32px' };
+const FOTO_NIVEL: Record<Nivel, string> = { comum: '/vitrine/lente-mf-comum.jpg', intermediaria: '/vitrine/lente-mf-intermediaria.jpg', premium: '/vitrine/lente-mf-premium.jpg' };
 const NOME_NIVEL: Record<Nivel, string> = { comum: 'Multifocal comum', intermediaria: 'Multifocal intermediária', premium: 'Multifocal premium' };
 const FRASE_NIVEL: Record<Nivel, ReactNode> = {
-  comum: <>Visão nítida num <b style={{ color: C.ciano }}>corredor estreito</b>: o cliente mexe mais a cabeça.</>,
+  comum: <>Fora da linha pontilhada a visão embaça: <b style={{ color: C.ciano }}>corredor estreito</b>.</>,
   intermediaria: <>Corredor <b style={{ color: C.ciano }}>mais largo</b> no computador.</>,
-  premium: <>Campo <b style={{ color: C.ciano }}>bem mais largo</b> no computador e na leitura.</>,
+  premium: <>Campo <b style={{ color: C.ciano }}>bem mais largo</b> no computador e no celular.</>,
 };
 
 const ICONES: Record<string, ReactNode> = {
@@ -353,7 +296,7 @@ const ICONES: Record<string, ReactNode> = {
 };
 const TILES: { id: Tela | 'medidas'; nome: string; sub: string }[] = [
   { id: 'multifocal', nome: 'Multifocal', sub: 'longe, meio e perto' },
-  { id: 'simples', nome: 'Visão simples', sub: 'comum x asférica' },
+  { id: 'simples', nome: 'Visão simples', sub: 'comum, asférica, digital' },
   { id: 'espessura', nome: 'Espessura', sub: 'quanto fica mais fina' },
   { id: 'tratamentos', nome: 'Tratamentos', sub: 'antirreflexo, luz azul...' },
   { id: 'foto', nome: 'Fotossensível', sub: 'escurece no sol, cores' },
@@ -377,6 +320,7 @@ export default function VitrineLentes({ onClose, onConfirm, grauInicial, onMedid
   const [grau, setGrau] = useState(grauInicial != null && isFinite(grauInicial) && grauInicial !== 0 ? grauInicial : -2);
   const [indice, setIndice] = useState(1.67);
   const [comparar, setComparar] = useState<'intermediaria' | 'premium'>('premium');
+  const [compararVS, setCompararVS] = useState<'asferica' | 'digital'>('asferica');
   const [lado, setLado] = useState<'esq' | 'dir'>('dir');
   const [corFoto, setCorFoto] = useState(CORES_FOTO[0]);
 
@@ -398,7 +342,11 @@ export default function VitrineLentes({ onClose, onConfirm, grauInicial, onMedid
     premium: multis[multis.length - 1],
   };
   const simples = grauLentes.filter(p => !ehMultifocal(p));
-  const vs = { comum: maisBarato(simples.filter(p => !ehAsferica(p))), asferica: maisBarato(simples.filter(ehAsferica)) };
+  const vs = {
+    comum: maisBarato(simples.filter(p => !ehAsferica(p) && !ehDigitalVS(p))),
+    asferica: maisBarato(simples.filter(p => ehAsferica(p) && !ehDigitalVS(p))),
+    digital: maisBarato(simples.filter(ehDigitalVS)),
+  };
   const porIndice = (n: number) => maisBarato(grauLentes.filter(p => { const i = indiceDe(p); return i != null && Math.abs(i - n) < 0.006; }));
 
   const ir = (t: Tela) => { setTela(t); setLado('dir'); };
@@ -495,7 +443,7 @@ export default function VitrineLentes({ onClose, onConfirm, grauInicial, onMedid
         {lados.map((nv, i) => (
           <Lado key={nv} titulo={NOME_NIVEL[nv]} sub={mf[nv] ? mf[nv]!.name + ' · ' + preco(mf[nv]) : undefined}
             sel={(i === 0 ? 'esq' : 'dir') === lado} onClick={() => setLado(i === 0 ? 'esq' : 'dir')}>
-            <LenteMultifocal nivel={nv} />
+            <FotoLente src={FOTO_NIVEL[nv]} />
             <div style={{ fontSize: 15, color: '#cbd5e1' }}>{FRASE_NIVEL[nv]}</div>
           </Lado>
         ))}
@@ -504,21 +452,31 @@ export default function VitrineLentes({ onClose, onConfirm, grauInicial, onMedid
     const nv: Nivel = lado === 'esq' ? 'comum' : comparar;
     acao = <Botao onClick={() => escolher({ nome: nomeP(mf[nv], NOME_NIVEL[nv]), produto: mf[nv] })}><Check size={17} /> Escolher esta lente</Botao>;
   } else if (tela === 'simples') {
+    const VS = {
+      comum: { nome: 'Lente comum', foto: '/vitrine/lente-vs-comum.jpg', frase: <>Bordas <b style={{ color: C.ciano }}>embaçadas e entortadas</b>, área nítida menor.</> },
+      asferica: { nome: 'Lente asférica', foto: '/vitrine/lente-vs-asferica.jpg', frase: <>Visão <b style={{ color: C.ciano }}>nítida até a borda</b>, lente mais plana e bonita no rosto.</> },
+      digital: { nome: 'Lente digital', foto: '/vitrine/lente-vs-digital.jpg', frase: <>Nítida até a borda e <b style={{ color: C.ciano }}>mais conforto nas telas</b>.</> },
+    };
+    const ladosVS = ['comum', compararVS] as const;
     corpo = (<>
-      {cabecalho('Visão simples: comum x asférica')}
+      {cabecalho('Visão simples', (
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Chip on={compararVS === 'asferica'} onClick={() => { setCompararVS('asferica'); setLado('dir'); }}>Comum x Asférica</Chip>
+          <Chip on={compararVS === 'digital'} onClick={() => { setCompararVS('digital'); setLado('dir'); }}>Comum x Digital</Chip>
+        </div>
+      ))}
       <div style={grade2}>
-        <Lado titulo="Lente comum" sub={vs.comum ? vs.comum.name + ' · ' + preco(vs.comum) : undefined} sel={lado === 'esq'} onClick={() => setLado('esq')}>
-          <LenteGrade curva={0.16} />
-          <div style={{ fontSize: 15, color: '#cbd5e1' }}>As linhas <b style={{ color: C.ciano }}>entortam nas bordas</b> e a lente fica mais curva.</div>
-        </Lado>
-        <Lado titulo="Lente asférica" sub={vs.asferica ? vs.asferica.name + ' · ' + preco(vs.asferica) : undefined} sel={lado === 'dir'} onClick={() => setLado('dir')}>
-          <LenteGrade curva={0.02} />
-          <div style={{ fontSize: 15, color: '#cbd5e1' }}>Visão <b style={{ color: C.ciano }}>reta até a borda</b>, lente mais plana e bonita no rosto.</div>
-        </Lado>
+        {ladosVS.map((k, i) => (
+          <Lado key={k} titulo={VS[k].nome} sub={vs[k] ? vs[k]!.name + ' · ' + preco(vs[k]) : undefined}
+            sel={(i === 0 ? 'esq' : 'dir') === lado} onClick={() => setLado(i === 0 ? 'esq' : 'dir')}>
+            <FotoLente src={VS[k].foto} />
+            <div style={{ fontSize: 15, color: '#cbd5e1' }}>{VS[k].frase}</div>
+          </Lado>
+        ))}
       </div>
     </>);
-    const p = lado === 'esq' ? vs.comum : vs.asferica;
-    acao = <Botao onClick={() => escolher({ nome: nomeP(p, lado === 'esq' ? 'Visão simples comum' : 'Visão simples asférica'), produto: p })}><Check size={17} /> Escolher esta lente</Botao>;
+    const k = lado === 'esq' ? 'comum' : compararVS;
+    acao = <Botao onClick={() => escolher({ nome: nomeP(vs[k], 'Visão simples ' + VS[k].nome.replace('Lente ', '')), produto: vs[k] })}><Check size={17} /> Escolher esta lente</Botao>;
   } else if (tela === 'tratamentos') {
     corpo = (<>
       {cabecalho('Tratamentos')}
