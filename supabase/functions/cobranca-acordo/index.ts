@@ -10,6 +10,8 @@
 //        preparar): reenvia a mesma oferta, com os valores de hoje, a quem LEU a 1a oferta (whatsapp_mensagens.status
 //        'read') e nao respondeu (acordo ainda 'ofertado'). Uma vez por cliente (marca obs='lembrete_feirao').
 //        Usa o acordo que ja existe (o webhook recalcula os valores quando o cliente escolhe).
+//   POST ?acao=reoferta&tenant=<id>[&simular=1][&limite=50] -> quem ACEITOU e deixou o Pix vencer recebe a oferta de
+//        novo (1 vez; acordo volta a 'ofertado', obs='reoferta_pix'). 15/12/2026, ok do Carlos.
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 
 const SUPABASE_URL = "https://fkwamdnstrbvgheosalz.supabase.co";
@@ -113,6 +115,62 @@ async function lembrar(tenant: string, ac: { id: string; customer_id: string }, 
   return { ok: true, ...resumo };
 }
 
+// Reoferta (15/12/2026, ok do Carlos): quem ACEITOU o acordo e deixou o Pix vencer recebe de novo o modelo da oferta,
+// com os valores de hoje. O acordo volta para 'ofertado' (os botoes do webhook so valem nesse estado) e fica marcado
+// obs='reoferta_pix' (1 vez por cliente). Se tocar de novo em "Pagar a vista"/"Parcelar", sai um Pix novo.
+async function candidatosReoferta(tenant: string, limite: number) {
+  const agora = new Date().toISOString();
+  const hojeM = new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10);
+  const acs = await db(`cobranca_acordos?tenant_id=eq.${tenant}&status=eq.aguardando_pagamento&expira_em=lt.${agora}&validade=gte.${hojeM}&or=(obs.is.null,obs.neq.reoferta_pix)&select=id,customer_id,phone,obs&order=valor_original.desc&limit=500`);
+  // So fica de fora quem tem resposta que a loja precisa ver antes (disse que pagou, nao consegue, quer falar).
+  // "Pagar a vista"/"Parcelar" pendentes sao a propria escolha do acordo e nao impedem.
+  const resp = await db(`cobranca_respostas?tenant_id=eq.${tenant}&status=eq.pendente&intencao=in.(paguei,nao_consigo,falar_loja)&select=customer_id&limit=2000`);
+  const esperando = new Set((resp || []).map((r: { customer_id: string }) => r.customer_id));
+  const inicio = new Date(hojeM + "T04:00:00Z").toISOString();
+  const hoje = await db(`whatsapp_triggers_log?tenant_id=eq.${tenant}&sent_at=gte.${inicio}&select=customer_id&limit=5000`);
+  const jaHoje = new Set((hoje || []).map((r: { customer_id: string }) => r.customer_id));
+  return (acs || []).filter((a: { customer_id: string }) => !esperando.has(a.customer_id) && !jaHoje.has(a.customer_id)).slice(0, limite);
+}
+
+async function reofertar(tenant: string, ac: { id: string; customer_id: string }, enviar: boolean): Promise<Record<string, unknown>> {
+  const [ss] = await db(`store_settings?tenant_id=eq.${tenant}&select=wa_phone_id,name&limit=1`);
+  const [t] = await db(`tenants?id=eq.${tenant}&select=company_name&limit=1`);
+  const [c] = await db(`customers?id=eq.${ac.customer_id}&tenant_id=eq.${tenant}&select=id,name,phone,whatsapp,whatsapp_opt_out&limit=1`);
+  if (!c) return { erro: "cliente nao encontrado" };
+  if (c.whatsapp_opt_out) return { cliente: c.name, erro: "cliente pediu PARAR" };
+  const o = await db("rpc/cobranca_oferta", { method: "POST", body: JSON.stringify({ p_tenant: tenant, p_customer: ac.customer_id }) });
+  if (!o.qtd) return { cliente: c.name, erro: "nao deve mais nada vencido" };
+  const original = Number(o.original), atualizado = Math.round((original + Number(o.juros)) * 100) / 100;
+  const nE = Math.max(1, Math.min(4, Math.floor(original / 100)));
+  const nome = String(c.name || "").trim().split(/\s+/)[0] || "cliente";
+  const params = [nome, `${ss?.name || t?.company_name || "loja"}, no ${FEIRAO}`, "31/12", fmt(atualizado), fmt(Number(o.vista)), String(nE)];
+  const resumo = { cliente: c.name, divida: atualizado, vista: Number(o.vista), ate_parcelas: nE };
+  if (!enviar) return { simular: true, ...resumo };
+  const fone = String(c.whatsapp || c.phone || "").replace(/\D/g, "");
+  if (fone.length < 10 || !ss?.wa_phone_id) return { cliente: c.name, erro: "sem telefone ou loja sem WhatsApp oficial" };
+  const para = fone.startsWith("55") ? fone : `55${fone}`;
+  // marca ANTES de mandar (nao manda duas vezes) e volta o acordo para 'ofertado' com os valores de hoje
+  await db(`cobranca_acordos?id=eq.${ac.id}&status=eq.aguardando_pagamento`, { method: "PATCH", body: JSON.stringify({
+    obs: "reoferta_pix", status: "ofertado", expira_em: null,
+    parcelas_originais: o.ids, valor_original: original, valor_juros: o.juros, valor_vista: o.vista }) });
+  const r = await fetch(`https://graph.facebook.com/${META_V}/${ss.wa_phone_id}/messages`, {
+    method: "POST", headers: { Authorization: `Bearer ${META_TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", to: para, type: "template", template: {
+      name: "oferta_acordo_feirao", language: { code: "pt_BR" },
+      components: [{ type: "body", parameters: params.map((x) => ({ type: "text", text: x })) }] } }),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) return { erro: `Meta: ${d?.error?.message || r.status}`, ...resumo };
+  const texto = `[nova oferta - Pix venceu - ${FEIRAO}] Olá ${params[0]}, aqui é da ${params[1]}. Até ${params[2]} você pode quitar seu débito de R$ ${params[3]} por R$ ${params[4]} à vista no Pix, ou parcelar em até ${params[5]}x.`;
+  await db("whatsapp_mensagens", { method: "POST", body: JSON.stringify({ tenant_id: tenant, phone: para, direcao: "out", tipo: "template",
+    texto, enviado_por: "robo", meta_message_id: d?.messages?.[0]?.id || null, status: "sent" }) });
+  await db("whatsapp_triggers_log?on_conflict=tenant_id,trigger_type,reference_id", {
+    method: "POST", headers: { Prefer: "resolution=merge-duplicates" },
+    body: JSON.stringify({ tenant_id: tenant, trigger_type: "oferta_feirao", reference_id: `${ac.id}:reoferta`, customer_id: ac.customer_id,
+      phone: para, success: true, sent_at: new Date().toISOString() }) });
+  return { ok: true, ...resumo };
+}
+
 // Quem recebe o ultimo aviso: acordo ainda 'ofertado', sem aviso antes, cuja 1a oferta foi LIDA.
 async function candidatosLembrete(tenant: string, limite: number) {
   const acs = await db(`cobranca_acordos?tenant_id=eq.${tenant}&status=eq.ofertado&obs=is.null&select=id,customer_id,phone&order=valor_original.desc&limit=2000`);
@@ -180,6 +238,21 @@ serve(async (req) => {
       }
       const enviados = resultados.filter((x: any) => x.ok).length;
       return json({ ok: true, simular, candidatos: cand.length, enviados, resultados });
+    }
+
+    if (acao === "reoferta") {
+      if (!tenant) return json({ error: "informe tenant" }, 400);
+      const simular = u.searchParams.get("simular") === "1";
+      const limite = Math.min(200, Number(u.searchParams.get("limite") || 50));
+      const hojeManaus = new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10);
+      if (!simular && hojeManaus > VALIDADE) return json({ ok: true, feirao_acabou: true });
+      const cand = await candidatosReoferta(tenant, limite);
+      const resultados: unknown[] = [];
+      for (const ac of cand) {
+        resultados.push(await reofertar(tenant, ac, !simular));
+        if (!simular) await new Promise((ok) => setTimeout(ok, 500 + Math.random() * 700));
+      }
+      return json({ ok: true, simular, candidatos: cand.length, enviados: resultados.filter((x: any) => x.ok).length, resultados });
     }
 
     const customer = u.searchParams.get("customer") || "";
