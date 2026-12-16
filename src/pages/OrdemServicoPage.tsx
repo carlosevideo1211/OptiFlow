@@ -1076,9 +1076,13 @@ export default function OrdemServicoPage() {
       {showVitrine && (
         <VitrineLentes
           onClose={() => setShowVitrine(false)}
+          grauInicial={parseFloat(String(form.od_esf || '').replace(',', '.'))}
+          onMedidas={() => { setShowVitrine(false); setShowMedidasDigitais(true); }}
           onConfirm={(data) => {
-            set('obs_cliente', (form.obs_cliente ? form.obs_cliente + ' | ' : '') + data.descricao);
-            set('obs_lab', (form.obs_lab ? form.obs_lab + ' | ' : '') + data.obsLab);
+            if (data.descricao) set('obs_cliente', (form.obs_cliente ? form.obs_cliente + ' | ' : '') + data.descricao);
+            if (data.obsLab) set('obs_lab', (form.obs_lab ? form.obs_lab + ' | ' : '') + data.obsLab);
+            // 16/12/2026: a lente escolhida na Vitrine entra nos itens do pedido com o preço do estoque
+            if (data.produto) addProduto({ id: data.produto.id, name: data.produto.name, sale_price: data.produto.sale_price } as Product);
             setShowVitrine(false);
           }}
         />
