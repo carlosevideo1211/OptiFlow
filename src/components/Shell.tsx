@@ -203,22 +203,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         .select('*', { count: 'exact', head: true })
         .eq('tenant_id', tenantId)
         .eq('status', 'pronta');
-      // 14/12/2026 (Carlos, telas limpas): o numero do Crediario contava TODAS as parcelas em aberto (2.962 na
-      // Castanho), ficava sempre la e ninguem olhava. Agora conta o que ha para fazer HOJE: parcelas que vencem hoje
-      // e, na loja com cobranca nova, as respostas dos clientes e os acordos do Feirao esperando o Pix.
-      const hojeLocal = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Manaus' });
-      const { count: vencemHoje } = await supabase
-        .from('crediario_parcelas')
-        .select('*', { count: 'exact', head: true })
-        .eq('tenant_id', tenantId)
-        .eq('due_date', hojeLocal)
-        .neq('status', 'pago')
-        .neq('status', 'cancelado');
-      const [{ count: respCount }, { count: acordoCount }] = await Promise.all([
-        supabase.from('cobranca_respostas').select('id', { count: 'exact', head: true }).eq('tenant_id', tenantId).eq('status', 'pendente'),
-        supabase.from('cobranca_acordos').select('id', { count: 'exact', head: true }).eq('tenant_id', tenantId).eq('status', 'aguardando_pagamento'),
-      ]);
-      const parcCount = (vencemHoje || 0) + (respCount || 0) + (acordoCount || 0);
+      // 17/12/2026 (Carlos): o numero do Crediario e o total de parcelas em aberto, sem o Arquivo (5+ anos).
+      // As pendencias do dia ficam no numero da aba "Hoje" dentro do Crediario. Cor neutra: e total, nao alerta.
+      const { data: parcAbertas } = await supabase.rpc('crediario_parcelas_abertas', { p_tenant: tenantId });
+      const parcCount = Number(parcAbertas || 0);
       const { data: tenant } = await supabase
         .from('tenants')
         .select('trial_end_date, status, plan, modulo_consultas_ativo, modulo_otica_ativo, whatsapp_canal, visual_novo, next_billing')
@@ -428,12 +416,12 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                         </span>
                       )}
                       {badge > 0 && (
-                        <span style={{ background:'#f87171', color:'white', fontSize:10,
+                        <span style={{ background: to === '/crediario' ? 'rgba(255,255,255,.12)' : '#f87171', color: to === '/crediario' ? 'rgba(255,255,255,.75)' : 'white', fontSize:10,
                           fontWeight:700, borderRadius:10, padding:'1px 6px',
                           minWidth:18, textAlign:'center',
                           position: effCollapsed?'absolute':'static',
                           top: effCollapsed?6:'auto', right: effCollapsed?6:'auto' }}>
-                          {badge}
+                          {badge.toLocaleString('pt-BR')}
                         </span>
                       )}
                     </NavLink>
