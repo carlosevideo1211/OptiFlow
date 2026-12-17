@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Users, Eye, ClipboardList, ShoppingCart, Calendar,
   Package, Boxes, CreditCard, TrendingUp, BarChart3, FileText,
   BookUser, Settings, LogOut, Menu, X, Bell, Upload, ChevronRight, Receipt, MessageCircle
-, Glasses, RefreshCw, HeartPulse } from 'lucide-react';
+, Glasses, RefreshCw, HeartPulse, PlayCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import toast from 'react-hot-toast';
@@ -465,6 +465,13 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             </div>
           )}
           <InstalarApp compacto={effCollapsed} />
+          {/* Vídeos de ajuda (16/12/2026): abre /ajuda já sabendo de qual tela a pessoa veio. */}
+          <button onClick={() => navigate('/ajuda', { state: { de: location.pathname } })} title="Vídeos de ajuda"
+            style={{ width:'100%', display:'flex', alignItems:'center', justifyContent: effCollapsed?'center':'flex-start',
+              gap:8, padding:'8px', borderRadius:8, border:'none', background:'transparent',
+              color:'var(--text-muted)', cursor:'pointer', fontSize:13, fontWeight:500, marginBottom:8 }}>
+            <PlayCircle size={15} />{!effCollapsed && 'Vídeos de ajuda'}
+          </button>
           <button onClick={handleSignOut}
             style={{ width:'100%', display:'flex', alignItems:'center', justifyContent: effCollapsed?'center':'flex-start',
               gap:8, padding:'8px', borderRadius:8, border:'none', background:'rgba(248,113,113,.1)',

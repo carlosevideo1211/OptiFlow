@@ -28,6 +28,7 @@ import ImportacaoPage from './pages/ImportacaoPage';
 
 import NfePage from './pages/NfePage';
 import ReporPage from './pages/ReporPage';
+import AjudaPage from './pages/AjudaPage';
 import SaudeLojaPage from './pages/SaudeLojaPage';
 import AdminPanelPage from './pages/admin/AdminPanelPage';
 import TrialsVencidosPage from './pages/admin/TrialsVencidosPage';
@@ -108,6 +109,7 @@ function AppRoutes() {
             <Route path="/importacao"  element={<ImportacaoPage />} />
             <Route path="/nfe"          element={<NfePage />} />
             <Route path="/repor"        element={<ReporPage />} />
+            <Route path="/ajuda"        element={<AjudaPage />} />
             <Route path="/saude"        element={<SaudeLojaPage />} />
             <Route path="*"             element={<Navigate to="/dashboard" />} />
           </Routes>
