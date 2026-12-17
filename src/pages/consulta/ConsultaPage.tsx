@@ -38,7 +38,7 @@ export default function ConsultaPage() {
   const [showModal, setShowModal] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [tab, setTab] = useState<'inicio'|'pacientes'|'consultas'|'agenda'|'fila'|'financeiro'|'relatorios'|'acoes'|'ajustes'|'auditoria'>('inicio');
-  // C2 (visual novo, 26/10/2026): na otica o modulo vira 3 abas - Hoje (fila do dia), Agenda e Historico. O modo
+  // C2 (visual novo, 26/10/2026): na otica o modulo vira 3 abas - Hoje (fila do dia), Agenda e Historico (+ Financeiro do consultorio, 16/12/2026). O modo
   // consultorio completo (10 abas) continua guardado: o dono pode abrir em "Mostrar todas as abas".
   const visualNovo = useVisualNovo(tenantId);
   const [modoCompleto, setModoCompleto] = useState(() => { try { return localStorage.getItem('consultas_modo_completo') === '1'; } catch { return false; } });
@@ -46,7 +46,7 @@ export default function ConsultaPage() {
   const [buscaHist, setBuscaHist] = useState('');
   useEffect(() => { const t = setTimeout(() => setBuscaHist(search.trim()), 400); return () => clearTimeout(t); }, [search]);
   const [contHist, setContHist] = useState<{ realizadas: number; hoje: number; comOs: number } | null>(null);
-  useEffect(() => { if (simples) setTab(t => ['fila', 'agenda', 'consultas'].includes(t) ? t : 'fila'); }, [simples]);
+  useEffect(() => { if (simples) setTab(t => ['fila', 'agenda', 'consultas', 'financeiro'].includes(t) ? t : 'fila'); }, [simples]);
   // "Nova consulta" da ficha do cliente: abre ja com o cliente escolhido.
   const location = useLocation();
   const [clienteInicial, setClienteInicial] = useState<{ id: string; name: string } | null>(null);
@@ -194,9 +194,9 @@ export default function ConsultaPage() {
           {k:'acoes',l:'🎯 Ações',modulo:'pacientes'},
           {k:'ajustes',l:'⚙️ Configurações',modulo:'configuracoes'},
           {k:'auditoria',l:'🛡️ Auditoria',modulo:'auditoria'},
-        ].filter(t => !simples || ['fila', 'agenda', 'consultas'].includes(t.k))
+        ].filter(t => !simples || ['fila', 'agenda', 'consultas', 'financeiro'].includes(t.k))
          .map(t => simples ? { ...t, l: t.k === 'fila' ? '⏳ Hoje' : t.k === 'consultas' ? '🗂 Histórico' : t.l } : t)
-         .sort((x, y) => simples ? ['fila', 'agenda', 'consultas'].indexOf(x.k) - ['fila', 'agenda', 'consultas'].indexOf(y.k) : 0)
+         .sort((x, y) => simples ? ['fila', 'agenda', 'consultas', 'financeiro'].indexOf(x.k) - ['fila', 'agenda', 'consultas', 'financeiro'].indexOf(y.k) : 0)
          .filter(t => t.modulo === 'auditoria' ? podeVerAuditoria : (!user?.modulos_permitidos || user.modulos_permitidos.includes(t.modulo))).map(t => (
           <button key={t.k} onClick={() => setTab(t.k as any)}
             style={{ padding:'10px 20px', background:'none', border:'none', cursor:'pointer',
