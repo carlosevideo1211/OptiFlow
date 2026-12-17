@@ -69,7 +69,8 @@ export default function DashboardPage() {
       // subtotal - desconto = valor da venda. "total" e so o saldo devedor
       // (sem a entrada) e deixava o painel ~25% abaixo (corrigido 23/10/2026).
       supabase.from('sales').select('subtotal, discount').eq('tenant_id', tenantId).eq('status', 'concluida').gte('created_at', today0),
-      supabase.from('crediario_parcelas').select('id', { count: 'exact', head: true }).eq('tenant_id', tenantId).eq('status', 'pendente').lt('due_date', today),
+      supabase.from('crediario_parcelas').select('id', { count: 'exact', head: true }).eq('tenant_id', tenantId).eq('status', 'pendente').lt('due_date', today)
+        .gte('due_date', new Date(Date.now() - 1825 * 86400000).toISOString().slice(0, 10)), // 5+ anos: Arquivo (17/12/2026)
       supabase.from('consultations').select('id', { count: 'exact', head: true }).eq('tenant_id', tenantId).eq('date', today),
       supabase.from('products').select('id', { count: 'exact', head: true }).eq('tenant_id', tenantId).eq('active', true).lt('stock', 5),
       supabase.from('sales').select('subtotal, discount').eq('tenant_id', tenantId).eq('status', 'concluida').gte('created_at', monthStart),

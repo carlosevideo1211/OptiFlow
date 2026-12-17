@@ -43,6 +43,13 @@ export default function CrediarioPage() {
   const [search, setSearch]     = useState('');
   // Botao "Receber parcela" da ficha do cliente (visual novo): abre ja filtrado pelo nome.
   useEffect(() => {
+    // 17/12/2026: o "Ver débito" de um cliente só com carnês de mais de 5 anos abre o Arquivo já buscando o CPF.
+    const buscarArquivo = (location.state as any)?.buscarArquivo;
+    if (buscarArquivo) {
+      escolheuAba.current = true; setAba('antigas'); setParteAntigas('arquivo'); setSearchArquivo(buscarArquivo);
+      navigate(location.pathname, { replace: true, state: {} });
+      return;
+    }
     const buscar = (location.state as any)?.buscar;
     if (!buscar) return;
     setSearch(buscar);
@@ -64,7 +71,7 @@ export default function CrediarioPage() {
   const escolheuAba = useRef(false);
   const irPara = (a: typeof aba) => { escolheuAba.current = true; setAba(a); };
   // Na loja com cobranca nova a tela abre em "Hoje" (o trabalho do dia), a nao ser que ja tenha escolhido outra aba.
-  useEffect(() => { if (cobrancaNova && !escolheuAba.current && !(location.state as any)?.buscar) setAba('hoje'); }, [cobrancaNova]);
+  useEffect(() => { if (cobrancaNova && !escolheuAba.current && !(location.state as any)?.buscar && !(location.state as any)?.buscarArquivo) setAba('hoje'); }, [cobrancaNova]);
   const [menuParcela, setMenuParcela] = useState<string|null>(null);
   const [verFiltros, setVerFiltros] = useState(false);
   const [marcandoNegativado, setMarcandoNegativado] = useState<Set<string>>(new Set());
@@ -142,7 +149,8 @@ export default function CrediarioPage() {
       const parcelasCr = (cr.parcelas || []).filter((p: any) => p.status !== 'cancelado');
       // So datas validas entram na conta do "Arquivo (5+ anos)": um ano digitado
       // errado (ex.: 0026) fazia o carne inteiro sumir da relacao de parcelas.
-      const vencimentos = parcelasCr.map((p: any) => p.due_date).filter((d: any) => dataVencimentoValida(d)).sort();
+      // 17/12/2026: aceita vencimentos desde 2000 (antes so 2020+): os carnes de 2017-2019 nunca iam para o Arquivo.
+      const vencimentos = parcelasCr.map((p: any) => p.due_date).filter((d: any) => /^\d{4}-\d{2}-\d{2}$/.test(d || '') && d >= '2000-01-01' && d <= '2100-12-31').sort();
       const ultimaParcelaVencimento = vencimentos.length > 0 ? vencimentos[vencimentos.length - 1] : null;
       // Nome atual do cadastro do cliente (o do carne fica congelado na venda e
       // pode ter ficado antigo se o cadastro foi renomeado depois).
@@ -1283,44 +1291,45 @@ export default function CrediarioPage() {
 
       {aba === 'antigas' && parteAntigas === 'arquivo' && (
         <div className="card" style={{ padding:24 }}>
-          <p style={{ fontSize:12, color:'var(--text-muted)', marginBottom:14 }}>
-            Só para consulta: com mais de 5 anos desde a última parcela, não podem mais ser negativadas.
-          </p>
-          <div style={{ position:'relative', marginBottom:18, maxWidth:340 }}>
-            <Search size={15} style={{ position:'absolute', left:12, top:11, color:'var(--text-muted)' }}/>
-            <input className="form-input" style={{ paddingLeft:36 }} placeholder="Buscar cliente..." value={searchArquivo} onChange={e=>setSearchArquivo(e.target.value)}/>
-          </div>
+          {/* 17/12/2026 (Carlos): o arquivo fica fechado; a lista só aparece digitando o CPF ou o nome. Daqui dá para
+              dar baixa se o cliente quiser pagar. Os carnês entram aqui sozinhos quando a última parcela faz 5 anos. */}
           {(() => {
-            const arquivados = crediariosResumo
-              .filter(c => parcelas.find(p => p.crediario_id === c.id && p.arquivado))
-              .filter(c => !searchArquivo.trim() || c.customer_name?.toLowerCase().includes(searchArquivo.toLowerCase()));
-            if (arquivados.length === 0) return <p style={{ textAlign:'center', padding:32, color:'var(--text-muted)' }}>{searchArquivo.trim() ? 'Nenhum cliente encontrado.' : 'Nenhum carnê arquivado ainda.'}</p>;
-            return (
-              <div className="table-wrap">
-                <table>
-                  <thead><tr>
-                    <th style={{textAlign:'left'}}>Cliente</th>
-                    <th style={{textAlign:'right'}}>Valor Total</th>
-                    <th style={{textAlign:'center'}}>Última Parcela</th>
-                    <th style={{textAlign:'center'}}>Status na época</th>
-                  </tr></thead>
-                  <tbody>
-                    {arquivados.map(c => (
-                      <tr key={c.id}>
-                        <td style={{ fontWeight:600 }}>{c.customer_name}</td>
-                        <td style={{ textAlign:'right' }}>{formatBRL(c.total_amount)}</td>
-                        <td style={{ textAlign:'center' }}>{c.ultimaParcelaVencimento ? new Date(c.ultimaParcelaVencimento+'T00:00:00').toLocaleDateString('pt-BR') : '—'}</td>
-                        <td style={{ textAlign:'center' }}>
-                          <span style={{ fontSize:11, fontWeight:700, padding:'3px 10px', borderRadius:20, background:'rgba(148,163,184,.15)', color:'var(--text-muted)' }}>
-                            {c.qtdEmAtraso > 0 ? 'Ficou em atraso — prescrito' : 'Quitado'}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+            const cpfDe = (crId: string) => (parcelas.find(p => p.crediario_id === crId)?.cpf || '').replace(/\D/g, '');
+            const todos = crediariosResumo.filter(c => parcelas.find(p => p.crediario_id === c.id && p.arquivado));
+            const comDebito = todos.filter(c => c.qtdEmAtraso > 0);
+            const termo = searchArquivo.trim().toLowerCase(), termoNum = termo.replace(/\D/g, '');
+            const achados = !termo ? [] : todos.filter(c => (termoNum.length >= 3 && cpfDe(c.id).includes(termoNum)) || (!/^\d/.test(termo) && c.customer_name?.toLowerCase().includes(termo)));
+            return (<>
+              <div style={{ fontSize:14, marginBottom:6 }}>
+                <b>{comDebito.length}</b> {comDebito.length === 1 ? 'carnê' : 'carnês'} com débito de mais de 5 anos · <b>{formatBRL(comDebito.reduce((s, c) => s + c.valorEmAtraso, 0))}</b>
               </div>
-            );
+              <p style={{ fontSize:12, color:'var(--text-muted)', marginBottom:14 }}>Não entram na cobrança nem na negativação. Digite o CPF ou o nome para ver.</p>
+              <div style={{ position:'relative', marginBottom:18, maxWidth:340 }}>
+                <Search size={15} style={{ position:'absolute', left:12, top:11, color:'var(--text-muted)' }}/>
+                <input className="form-input" style={{ paddingLeft:36 }} placeholder="CPF ou nome do cliente..." value={searchArquivo} onChange={e=>setSearchArquivo(e.target.value)}/>
+              </div>
+              {termo && achados.length === 0 && <p style={{ textAlign:'center', padding:24, color:'var(--text-muted)' }}>Nenhum carnê de mais de 5 anos com esse CPF ou nome.</p>}
+              {achados.map(c => {
+                const abertas = parcelas.filter(p => p.crediario_id === c.id && p.status !== 'pago');
+                return (
+                  <div key={c.id} style={{ borderTop:'1px solid var(--border)', padding:'12px 0' }}>
+                    <div style={{ display:'flex', gap:12, flexWrap:'wrap', alignItems:'baseline' }}>
+                      <b>{c.customer_name}</b>
+                      <span style={{ fontSize:12, color:'var(--text-muted)' }}>última parcela {c.ultimaParcelaVencimento ? new Date(c.ultimaParcelaVencimento+'T00:00:00').toLocaleDateString('pt-BR') : '—'}</span>
+                      <span style={{ fontSize:12, color: abertas.length ? '#f87171' : 'var(--text-muted)' }}>{abertas.length ? `deve ${formatBRL(abertas.reduce((s, p) => s + p.amount, 0))}` : 'quitado'}</span>
+                    </div>
+                    {abertas.map(p => (
+                      <div key={p.id} style={{ display:'flex', gap:12, alignItems:'center', fontSize:13, padding:'4px 0 0 12px' }}>
+                        <span>Parcela {p.installment_number}/{p.total_installments}</span>
+                        <span>{p.due_date ? new Date(p.due_date+'T00:00:00').toLocaleDateString('pt-BR') : '—'}</span>
+                        <span>{formatBRL(p.amount)}</span>
+                        <button className="btn btn-secondary" style={{ padding:'3px 10px', fontSize:12 }} onClick={() => pagarParcela(p)}>Dar baixa</button>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
+            </>);
           })()}
         </div>
       )}

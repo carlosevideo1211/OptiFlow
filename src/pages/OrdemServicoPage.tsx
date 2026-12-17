@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import AvisoFeirao from './crediario/AvisoFeirao';
+import AvisoDebito from './crediario/AvisoDebito';
 import { supabase } from '../lib/supabase';
 import { fetchAllRows } from '../lib/fetchAll';
 import {
@@ -814,6 +815,7 @@ export default function OrdemServicoPage() {
                         </div>
                       )}
                     </div>
+                    <AvisoDebito customerId={form.customer_id} />
                     <AvisoFeirao customerId={form.customer_id} />
                     {consultations.length > 0 && (
                       <div style={{ background:'rgba(99,102,241,.08)', borderRadius:8, padding:'12px 14px', border:'1px solid rgba(99,102,241,.2)', marginTop:12 }}>

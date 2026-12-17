@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import ReactDOM from 'react-dom';
 import { useAuth } from '../context/AuthContext';
 import AvisoFeirao from './crediario/AvisoFeirao';
+import AvisoDebito from './crediario/AvisoDebito';
 import { useVisualNovo } from '../lib/visualNovo';
 import { abrirDocumentoImprimivel } from '../utils/printDoc';
 import { supabase } from '../lib/supabase';
@@ -557,6 +558,7 @@ export default function ClientesPage() {
                           </div>
                         ))}
                       </div>
+                      <AvisoDebito customerId={viewing.id} />
                       <AvisoFeirao customerId={viewing.id} />
                       <div style={{ display:'flex', gap:8, flexWrap:'wrap' }}>
                         <button className="btn btn-primary" onClick={() => { setShowModal(false); navigate('/os', { state: { novaOS: true, cliente: { id: viewing.id, name: viewing.name } } }); }}>
@@ -900,7 +902,7 @@ export default function ClientesPage() {
                       <label className="form-label">Nome completo *</label>
                       <input className="form-input" value={form.name} onChange={e=>set('name',e.target.value)} required/>
                     </div>
-                    <div><label className="form-label">CPF</label><input className="form-input" value={form.cpf} onChange={e=>set('cpf',maskCPF(e.target.value))} placeholder="000.000.000-00"/></div>
+                    <div><label className="form-label">CPF</label><input className="form-input" value={form.cpf} onChange={e=>set('cpf',maskCPF(e.target.value))} placeholder="000.000.000-00"/><AvisoDebito cpf={form.cpf} ignorarId={editing?.id || null} /></div>
                     <div><label className="form-label">Data de nascimento</label><input className="form-input" type="date" value={form.birth_date} onChange={e=>set('birth_date',e.target.value)}/></div>
                     <div><label className="form-label">Telefone</label><input className="form-input" value={form.phone} onChange={e=>set('phone',maskPhone(e.target.value))} onBlur={checkAndFillWhatsapp} placeholder="(92) 99999-0000"/></div>
                     <div><label className="form-label">WhatsApp</label><input className="form-input" value={form.whatsapp} onChange={e=>set('whatsapp',maskPhone(e.target.value))} onBlur={checkAndFillPhone} placeholder="(92) 99999-0000"/></div>

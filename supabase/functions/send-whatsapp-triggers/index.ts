@@ -581,6 +581,8 @@ serve(async (req) => {
   const menos15dias = new Date(Date.now() - 15 * 86400000 - MANAUS_OFFSET_MS).toISOString().split("T")[0];
   const menos30dias = new Date(Date.now() - 30 * 86400000 - MANAUS_OFFSET_MS).toISOString().split("T")[0];
   const menos365dias = new Date(Date.now() - 365 * 86400000 - MANAUS_OFFSET_MS).toISOString().split("T")[0];
+  // 17/12/2026: parcela com mais de 5 anos fica no Arquivo do Crediario e nao recebe mais cobranca automatica.
+  const menos5anos = new Date(Date.now() - 1825 * 86400000 - MANAUS_OFFSET_MS).toISOString().split("T")[0];
   // Janela do lembrete de retorno: exame entre 365 e 372 dias atras (pega dias em que o limite diario segurou o envio).
   const menos372dias = new Date(Date.now() - 372 * 86400000 - MANAUS_OFFSET_MS).toISOString().split("T")[0];
   const LIMITE_COBRANCA_POR_EXECUCAO = 50;
@@ -1041,7 +1043,7 @@ serve(async (req) => {
       // ---------- 6) DÍVIDA COM MAIS DE 1 ANO (aviso único e consolidado por CLIENTE) ----------
       if (podeEnviarMais()) {
         const antigas = await supabaseFetch(
-          `crediario_parcelas?tenant_id=eq.${tenant.id}&due_date=lt.${menos365dias}&status=eq.pendente&select=id,crediario_id,due_date,amount&order=due_date.asc&limit=${LIMITE_COBRANCA_POR_EXECUCAO}`
+          `crediario_parcelas?tenant_id=eq.${tenant.id}&due_date=lt.${menos365dias}&due_date=gte.${menos5anos}&status=eq.pendente&select=id,crediario_id,due_date,amount&order=due_date.asc&limit=${LIMITE_COBRANCA_POR_EXECUCAO}`
         );
         if (Array.isArray(antigas) && antigas.length > 0) {
           const credIds3 = [...new Set(antigas.map((p: any) => p.crediario_id))].join(",");
