@@ -55,7 +55,7 @@ const GRUPOS: { nome: string; videos: Video[] }[] = [
   ] },
   { nome: 'Configurações', videos: [
     { slug: 'funcionarios-e-permissoes', titulo: 'Funcionários e permissões', seg: 53, telas: ['/cadastros'] },
-    { slug: 'importar-dados-de-outro-sistema', titulo: 'Importar dados de outro sistema', seg: 57, telas: ['/importacao'] },
+    { slug: 'importar-dados-de-outro-sistema', titulo: 'Importar dados de outro sistema', seg: 62, telas: ['/importacao'] },
     { slug: 'assinatura-e-pagar-a-mensalidade-pix', titulo: 'Assinatura e pagar a mensalidade (Pix)', seg: 50, telas: ['/planos'] },
   ] },
 ];
