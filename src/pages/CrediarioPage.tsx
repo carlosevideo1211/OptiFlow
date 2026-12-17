@@ -314,7 +314,21 @@ export default function CrediarioPage() {
   void totalAberto;
   const totalRecebidoMes = parcelas.filter(p => p.status === 'pago' && p.paid_at && p.paid_at.startsWith(hoje.slice(0,7))).reduce((s, p) => s + (p.paid_amount || p.amount), 0);
 
-  const pagarParcela = (p: Parcela) => {
+  const pagarParcela = async (p: Parcela) => {
+    // 17/12/2026 (Carlos, caso Elirene): parcela que está num acordo do Feirão esperando o Pix não leva baixa aqui. A baixa
+    // certa é o "Pagamento recebido" do acordo (cancela as parcelas antigas e cria o carnê do acordo com o valor com
+    // desconto). Dar baixa aqui entra o valor cheio no caixa e impede o acordo de fechar.
+    if (p.customer_id) {
+      const { data: acs } = await supabase.from('cobranca_acordos').select('id, pix_valor, parcelas_originais')
+        .eq('tenant_id', tenantId).eq('customer_id', p.customer_id).eq('status', 'aguardando_pagamento');
+      const ac = (acs || []).find((a: any) => (a.parcelas_originais || []).includes(p.id));
+      if (ac) {
+        const pix = Number(ac.pix_valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+        if (!window.confirm(`Esta parcela está no acordo do Feirão de ${p.customer_name || 'este cliente'} (Pix de ${pix}).\n\n` +
+          `Se o cliente pagou o acordo, NÃO dê baixa aqui: vá em Crediário > Hoje > Acordos do Feirão e clique em "Pagamento recebido".\n\n` +
+          `Dar baixa nesta parcela mesmo assim (o cliente pagou o valor cheio)?`)) return;
+      }
+    }
     setSelectedParcela(p);
     setPayForm({ operator_name: '', operator_pass: '', is_partial: false, paid_amount: '', partial_due_date: '', desconto: '0', payment_method: '' });
     setShowPayModal(true);

@@ -67,8 +67,9 @@ export default function RespostasCobranca({ tenantId, onVerCliente }: { tenantId
       supabase.from('cobranca_respostas').select('*').eq('tenant_id', tenantId).eq('status', 'pendente').order('created_at'),
       supabase.from('cobranca_respostas').select('*').eq('tenant_id', tenantId).eq('intencao', 'parar')
         .gte('created_at', desde).order('created_at', { ascending: false }),
+      // 17/12/2026: acordo esperando o Pix aparece sempre, mesmo criado há mais de 30 dias.
       supabase.from('cobranca_acordos').select('*, customers(name)').eq('tenant_id', tenantId)
-        .gte('created_at', desde).order('created_at', { ascending: false }),
+        .or(`created_at.gte.${desde},status.eq.aguardando_pagamento`).order('created_at', { ascending: false }),
     ]);
     setLista((p as Resposta[]) || []);
     setParar((pr as Resposta[]) || []);
@@ -230,6 +231,8 @@ export default function RespostasCobranca({ tenantId, onVerCliente }: { tenantId
             <div style={{ fontSize: 12, color: 'var(--text-muted)', margin: '4px 0 12px' }}>{g.ajuda}</div>
             {itens.map(r => {
               const dias = Math.floor((Date.now() - new Date(r.created_at).getTime()) / 864e5);
+              // 17/12/2026 (Carlos): cliente com acordo do Feirão esperando o Pix fecha pelo acordo, nunca com baixa nas parcelas.
+              const acordoDele = r.customer_id ? acordos.find(a => a.status === 'aguardando_pagamento' && a.customer_id === r.customer_id) : undefined;
               return (
                 <div key={r.id} style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', padding: '10px 0', borderTop: '1px solid var(--border)' }}>
                   <div style={{ flex: 1, minWidth: 220 }}>
@@ -238,6 +241,9 @@ export default function RespostasCobranca({ tenantId, onVerCliente }: { tenantId
                       {fone(r.phone)} · {fmt(r.created_at)}{dias >= 2 && r.intencao === 'paguei' ? <b style={{ color: '#f87171' }}> · há {dias} dias</b> : ''}
                     </div>
                     {r.texto && <div style={{ fontSize: 13, marginTop: 2 }}>“{r.texto}”</div>}
+                    {acordoDele && g.intencao === 'paguei' && (
+                      <div style={{ fontSize: 12, marginTop: 2, color: '#f59e0b' }}>⚠️ Feirão: acordo de {brl(acordoDele.pix_valor)}. Não dê baixa nas parcelas.</div>
+                    )}
                     {r.intencao === 'parcelar' && acordos.some(a => a.status === 'aguardando_pagamento' && a.customer_id === r.customer_id) && (
                       <div style={{ fontSize: 12, marginTop: 2, color: '#f59e0b' }}>⚠️ Este cliente também tem acordo esperando Pix. Confirme com ele qual vale antes de dar baixa.</div>
                     )}
@@ -249,7 +255,9 @@ export default function RespostasCobranca({ tenantId, onVerCliente }: { tenantId
                     {r.nome && <button style={btn('#94a3b8')} onClick={() => onVerCliente(r.nome!)}>Ver parcelas</button>}
                     <BotaoConversa tenantId={tenantId} estilo={btn} cliente={{ nome: r.nome || fone(r.phone), phone: r.phone, customer_id: r.customer_id, resposta_id: r.id, intencao: r.intencao }} />
                     {g.intencao === 'paguei' ? (<>
-                      <button style={btn('#22c55e')} onClick={() => marcar(r, 'confirmado')}>Já dei baixa</button>
+                      {acordoDele
+                        ? <button style={{ ...btn('#22c55e'), background: 'rgba(34,197,94,.12)' }} disabled={fechando === acordoDele.id} onClick={() => pagamentoRecebido(acordoDele)}>{fechando === acordoDele.id ? 'Fechando...' : 'Pagamento recebido (acordo)'}</button>
+                        : <button style={btn('#22c55e')} onClick={() => marcar(r, 'confirmado')}>Já dei baixa</button>}
                       <button style={btn('#f87171')} onClick={() => marcar(r, 'nao_pago')}>Não pagou</button>
                     </>) : (
                       <button style={btn('#22c55e')} onClick={() => marcar(r, 'resolvido')}>Resolvido</button>
