@@ -22,7 +22,7 @@ export interface Parcela {
   paid_at?: string; paid_amount?: number; status: string;
   customer_name?: string; customer_id?: string; whatsapp?: string;
   total_installments?: number; sale_id?: string; payment_method?: string;
-  arquivado?: boolean;
+  arquivado?: boolean; cpf?: string;
   // Nome gravado no carne na hora da venda, quando difere do nome atual do
   // cadastro do cliente (cadastro renomeado depois). A busca aceita os dois.
   nome_no_carne?: string;
