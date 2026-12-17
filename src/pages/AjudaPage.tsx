@@ -51,7 +51,7 @@ const GRUPOS: { nome: string; videos: Video[] }[] = [
     { slug: 'consultorio-agendar-e-atender-pela-fila', titulo: 'Agendar e atender pela fila', seg: 55, telas: ['/consulta', '/agenda'] },
     { slug: 'consultorio-consulta-e-receita-pelo-whatsapp', titulo: 'Consulta e receita pelo WhatsApp', seg: 44, telas: ['/consulta'] },
     { slug: 'consultorio-da-consulta-para-o-pedido', titulo: 'Da consulta para o pedido', seg: 48, telas: ['/consulta'] },
-    { slug: 'consultorio-financeiro-do-consultorio', titulo: 'Financeiro do consultório', seg: 49, telas: ['/consulta'] },
+    { slug: 'consultorio-financeiro-do-consultorio', titulo: 'Financeiro do consultório', seg: 46, telas: ['/consulta'] },
   ] },
   { nome: 'Configurações', videos: [
     { slug: 'funcionarios-e-permissoes', titulo: 'Funcionários e permissões', seg: 53, telas: ['/cadastros'] },
