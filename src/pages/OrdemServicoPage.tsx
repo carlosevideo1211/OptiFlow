@@ -29,6 +29,13 @@ const STATUS_LIST = [
 function getStatus(v: string) { return STATUS_LIST.find(s => s.value===v)||STATUS_LIST[0]; }
 
 const TIPOS_LENTE = ['Visão simples', 'Multifocal', 'Bifocal', 'Ocupacional'];
+// 16/12/2026: alguns dados antigos guardam o tipo como código ("visao_simples"). Na tela e na impressão
+// sempre aparece o nome bonito.
+const rotuloLente = (v?: string | null) => {
+  const t = String(v || '').trim(); if (!t) return '';
+  const k = t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[_\s-]+/g, ' ');
+  return TIPOS_LENTE.find(x => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase() === k) || t;
+};
 const FORMAS_PAGAMENTO = ['Mastercard', 'Visa', 'Crediário', 'À vista', 'Pix'];
 
 function emptyForm() {
@@ -238,7 +245,7 @@ export default function OrdemServicoPage() {
     if (c.professional_name) set('medico', c.professional_name);
     // Data da receita = data da consulta (vinha vazia ao fazer o pedido a partir da consulta - teste de 26/10/2026).
     if (c.date) set('data_receita', String(c.date).slice(0, 10));
-    if (c.rx_tipo_lente) set('tipo_lente', c.rx_tipo_lente);
+    if (c.rx_tipo_lente) set('tipo_lente', rotuloLente(c.rx_tipo_lente));
     toast.success('RX importado!');
   };
 
@@ -275,7 +282,7 @@ export default function OrdemServicoPage() {
       oe_dnp: os.oe_dnp != null ? String(os.oe_dnp) : '',
       oe_aco: os.oe_aco != null ? String(os.oe_aco) : '',
       dp_total: os.dp_total || '',
-      tipo_lente: os.tipo_lente || '',
+      tipo_lente: rotuloLente(os.tipo_lente),
       forma_pagamento: os.forma_pagamento || '',
       entrada: os.entrada || 0,
       discount: os.discount || 0,
@@ -553,7 +560,7 @@ export default function OrdemServicoPage() {
           </div>
         </div>
         <div class="os-box">
-          <div class="field-label">OS</div>
+          ${os.status === 'orcamento' ? '<div class="os-num" style="letter-spacing:.04em">ORÇAMENTO</div>' : '<div class="field-label">OS</div>'}
           <div class="os-num">Nº ${String(os.os_number).padStart(6,'0')}</div>
           <div class="field-label" style="margin-top:6px">Compra: ${fmtD(os.created_at?.split('T')[0]||'')}</div>
           <div class="field-label">Entrega: ${fmtD(os.delivery_date||'')}</div>
@@ -584,7 +591,7 @@ export default function OrdemServicoPage() {
 
       <div class="section">
         <div class="section-title">Armação e lente</div>
-        ${os.tipo_lente ? `<div style="margin-bottom:6px"><span class="field-label">Tipo de lente: </span><span class="field-value">${os.tipo_lente}</span></div>` : ''}
+        ${os.tipo_lente ? `<div style="margin-bottom:6px"><span class="field-label">Tipo de lente: </span><span class="field-value">${rotuloLente(os.tipo_lente)}</span></div>` : ''}
         <table class="itens-table">
           <tr><th>Descrição</th><th style="width:90px;text-align:right">Valor</th></tr>
           ${osItensData.length > 0
@@ -764,7 +771,7 @@ export default function OrdemServicoPage() {
                   {[['Cliente',viewing.customer_name],['Status',getStatus(viewing.status).label],
                     ['Laboratório',viewing.lab_name||'—'],
                     ['Entrega',viewing.delivery_date?formatDate(viewing.delivery_date):'—'],
-                    ['Tipo de lente', viewing.tipo_lente||'—'],
+                    ['Tipo de lente', rotuloLente(viewing.tipo_lente)||'—'],
                     ['Forma de pagamento', viewing.forma_pagamento||'—'],
                     ['Desconto','-'+formatBRL(viewing.discount)],['TOTAL',formatBRL(viewing.total)],
                   ].map(([label,val]) => (
@@ -817,7 +824,7 @@ export default function OrdemServicoPage() {
                               style={{ textAlign:'left', background:'rgba(255,255,255,.05)', border:'1px solid rgba(255,255,255,.1)', borderRadius:6, padding:'8px 12px', cursor:'pointer', color:'var(--text)', fontSize:12, display:'flex', gap:12, alignItems:'center' }}>
                               <span style={{ color:'#a5b4fc', fontWeight:600 }}>{c.date ? new Date(c.date+'T12:00:00').toLocaleDateString('pt-BR') : '—'}</span>
                               {c.professional_name && <span style={{ color:'var(--text-muted)' }}>Dr. {c.professional_name}</span>}
-                              {c.rx_tipo_lente && <span style={{ color:'#06b6d4' }}>{c.rx_tipo_lente}</span>}
+                              {c.rx_tipo_lente && <span style={{ color:'#06b6d4' }}>{rotuloLente(c.rx_tipo_lente)}</span>}
                               {c.rx_re_esf != null && <span>OD: {c.rx_re_esf}</span>}
                               {c.rx_le_esf != null && <span>OE: {c.rx_le_esf}</span>}
                             </button>

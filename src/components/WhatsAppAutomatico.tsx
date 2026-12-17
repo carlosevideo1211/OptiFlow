@@ -10,6 +10,7 @@ const TRIGGER_LABELS: Record<string, string> = {
   vencimento: 'Vencimento de parcela',
   vencimento_dia: 'Vencimento (no dia)',
   vencimento_atraso5: 'Vencimento (5 dias de atraso)',
+  pedido_pronto: 'Óculos prontos',
   pos_venda: 'Pós-venda',
   adaptacao: 'Adaptação',
   cobranca_atraso: 'Cobrança de atraso',
@@ -225,7 +226,7 @@ export default function WhatsAppAutomatico() {
         )}
       </div>
       <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 4 }}>
-        Envia mensagens automáticas de aniversário, vencimento de parcela, pós-venda e adaptação de lentes — sem precisar de nada manual.
+        Envia mensagens automáticas de aniversário, vencimento de parcela, óculos prontos, pós-venda e adaptação de lentes — sem precisar de nada manual.
       </p>
       {!loadingStatus && status?.canal && (
         <p style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 16, opacity: 0.8 }}>

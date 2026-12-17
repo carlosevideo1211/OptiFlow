@@ -192,6 +192,26 @@ serve(async (req) => {
     return new Response(JSON.stringify({ ok: r.ok, status: r.status, resposta: r.d }), { headers: { "Content-Type": "application/json" } });
   }
 
+  // ?acao=criar_pronto -> aviso de oculos prontos (16/12/2026). So texto, UTILITY (aviso de pedido do proprio cliente).
+  if (acao === "criar_pronto") {
+    const nome = "pedido_pronto";
+    if (existentes.some((t) => t.name === nome)) {
+      return new Response(JSON.stringify({ ja_existia: true, modelo: resumo(existentes.find((t) => t.name === nome)) }), { headers: { "Content-Type": "application/json" } });
+    }
+    const r = await gj(`${G}/${WABA_ID}/message_templates`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({
+        name: nome, language: "pt_BR", category: "UTILITY",
+        components: [
+          { type: "BODY", text: "Olá, {{1}}! Aqui é da {{2}}. Seus óculos (pedido nº {{3}}) estão prontos! Pode vir buscar quando quiser. Qualquer dúvida, é só responder esta mensagem.",
+            example: { body_text: [["Maria", "Ótica Evangelista Castanho", "000123"]] } },
+        ],
+      }),
+    });
+    return new Response(JSON.stringify({ ok: r.ok, status: r.status, resposta: r.d }), { headers: { "Content-Type": "application/json" } });
+  }
+
   // ?acao=criar_acordo -> oferta de acordo do Feirao (cobranca nova, Castanho, 11/11/2026). Texto + rodape PARAR +
   // 3 botoes de resposta rapida. Pedido como UTILITY com allow_category_change (a Meta deve passar para MARKETING).
   if (acao === "criar_acordo") {

@@ -431,12 +431,13 @@ export default function CrediarioPage() {
     // poderia nao terminar a tempo e cair no texto de reserva.
     let nomeLoja = 'nossa ótica';
     let pixLoja = '';
+    let cidadeLoja = '';
     // Corrigido 06/09/2026 (Achados 3 e 7 da auditoria): .single() lanca erro
     // pra tenant sem store_settings salvo ainda; .maybeSingle() so retorna
     // null. Catch agora loga em vez de engolir qualquer outro erro real.
     try {
       const { data: ss } = await supabase.from('store_settings').select('*').eq('tenant_id', tenantId).maybeSingle();
-      if (ss) { nomeLoja = ss.name || ss.company_name || nomeLoja; pixLoja = (ss.pix_key || '').trim(); }
+      if (ss) { nomeLoja = ss.name || ss.company_name || nomeLoja; pixLoja = (ss.pix_key || '').trim(); cidadeLoja = ss.city || ''; }
     } catch (e) { console.error('CrediarioPage: falha ao buscar store_settings', e); }
 
     // Debito com mais de 1 ano (365 dias): em vez da mensagem de uma parcela
@@ -465,24 +466,25 @@ export default function CrediarioPage() {
       referenceId = p.customer_id || p.id;
 
       msgTexto = spcAtivo
-        ? 'Prezado(a) ' + p.customer_name + ', a ' + nomeLoja + ' informa que consta em nosso sistema um debito em aberto de ' + parcelasTxt + ' (a mais antiga vencida em ' + dataFmt + '), totalizando ' + valorFmt + '. Solicitamos a regularizacao no prazo de ' + PRAZO_NEGATIVACAO_DIAS + ' dias corridos a partir desta mensagem. Caso o pagamento nao seja identificado ate essa data, seu nome sera incluido nos orgaos de protecao ao credito (SPC/Serasa), conforme previsto em contrato e na legislacao vigente. Para negociar ou tirar duvidas, entre em contato conosco.'
-        : 'Ola ' + p.customer_name + '! Aqui e da ' + nomeLoja + '. Identificamos que seu debito conosco esta em aberto ha mais de um ano (' + parcelasTxt + ', a mais antiga vencida em ' + dataFmt + '), totalizando ' + valorFmt + '. Gostariamos muito de resolver isso da melhor forma pra voce — temos condicoes especiais de parcelamento pra regularizar. Pode nos chamar aqui mesmo ou ligar na loja pra conversarmos?';
+        ? 'Prezado(a) ' + p.customer_name + ', a ' + nomeLoja + ' informa que consta em nosso sistema um débito em aberto de ' + parcelasTxt + ' (a mais antiga vencida em ' + dataFmt + '), totalizando ' + valorFmt + '. Solicitamos a regularização no prazo de ' + PRAZO_NEGATIVACAO_DIAS + ' dias corridos a partir desta mensagem. Caso o pagamento não seja identificado até essa data, seu nome será incluído nos órgãos de proteção ao crédito (SPC/Serasa), conforme previsto em contrato e na legislação vigente. Para negociar ou tirar dúvidas, entre em contato conosco.'
+        : 'Olá, ' + p.customer_name + '! Aqui é da ' + nomeLoja + '. Identificamos que o seu débito conosco está em aberto há mais de um ano (' + parcelasTxt + ', a mais antiga vencida em ' + dataFmt + '), totalizando ' + valorFmt + '. Gostaríamos muito de resolver isso da melhor forma para você: temos condições especiais de parcelamento. Pode nos chamar aqui mesmo ou ligar na loja para conversarmos?';
     } else {
+      // 16/12/2026: textos com acento e 3 casos (antes, parcela com 1 a 29 dias de atraso dizia "que vai vencer em").
+      const parcelaTxt = 'sua parcela ' + p.installment_number + '/' + p.total_installments +
+        ' no valor de R$ ' + total.toFixed(2).replace('.',',') +
+        (juros > 0 ? ' (incluindo R$ ' + juros.toFixed(2).replace('.',',') + ' de juros)' : '');
       msgTexto = diasAtraso >= 30
-        ? 'Ola ' + p.customer_name + '! Aqui e da ' + nomeLoja + '. Identificamos que sua parcela ' +
-          p.installment_number + '/' + p.total_installments +
-          ' no valor de R$ ' + total.toFixed(2).replace('.',',') +
-          (juros > 0 ? ' (incluindo R$ ' + juros.toFixed(2).replace('.',',') + ' de juros)' : '') +
-          ', com vencimento em ' + venc + ', esta em atraso ha mais de 30 dias. Para evitar a inclusao do seu nome nos orgaos de protecao ao credito (SPC/Serasa), pedimos que regularize o pagamento em ate 5 dias. Caso ja tenha pago, desconsidere esta mensagem. Qualquer duvida ou para negociar, estamos a disposicao.'
-        : 'Ola ' + p.customer_name + '! Aqui e da ' + nomeLoja + '. Passando para lembar sobre sua parcela ' +
-          p.installment_number + '/' + p.total_installments +
-          ' no valor de R$ ' + total.toFixed(2).replace('.',',') +
-          (juros > 0 ? ' (incluindo R$ ' + juros.toFixed(2).replace('.',',') + ' de juros)' : '') +
-          ' que vai vencer em ' + venc + '. Qualquer duvida estamos a disposicao!';
+        ? 'Olá, ' + p.customer_name + '! Aqui é da ' + nomeLoja + '. Identificamos que ' + parcelaTxt +
+          ', com vencimento em ' + venc + ', está em atraso há mais de 30 dias. Para evitar a inclusão do seu nome nos órgãos de proteção ao crédito (SPC/Serasa), pedimos que regularize o pagamento em até 5 dias. Se já pagou, pode desconsiderar esta mensagem.'
+        : diasAtraso > 0
+        ? 'Olá, ' + p.customer_name + '! Aqui é da ' + nomeLoja + '. ' + parcelaTxt.charAt(0).toUpperCase() + parcelaTxt.slice(1) +
+          ' venceu em ' + venc + ' e ainda está em aberto. Se já pagou, pode desconsiderar esta mensagem. Qualquer dúvida, estamos à disposição!'
+        : 'Olá, ' + p.customer_name + '! Aqui é da ' + nomeLoja + '. Passando para lembrar que ' + parcelaTxt +
+          (diasAtraso === 0 ? ' vence hoje (' + venc + ').' : ' vence em ' + venc + '.') + ' Qualquer dúvida, estamos à disposição!';
       // Pix da parcela (mesmo codigo do carne). Pelo link do WhatsApp nao da
       // pra anexar a imagem do QR Code, entao vai o "copia e cola" no texto.
       if (pixLoja && total > 0) {
-        msgTexto += '\n\nPara pagar por Pix, copie o codigo abaixo e cole no app do seu banco (Pix copia e cola):\n\n' + pixEMV(pixLoja, total, nomeLoja);
+        msgTexto += '\n\nPara pagar por Pix, copie o código abaixo e cole no app do seu banco (Pix copia e cola):\n\n' + pixEMV(pixLoja, total, nomeLoja, cidadeLoja);
       }
     }
 

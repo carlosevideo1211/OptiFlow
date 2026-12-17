@@ -61,6 +61,7 @@ const MODELS: Record<Tab, { headers: string[]; example: any[] }> = {
 
 export default function ImportacaoPage() {
   const { tenantId } = useAuth();
+  const [verVinculo, setVerVinculo] = useState(false);
   const [tab, setTab] = useState<Tab>('clientes');
   const [importing, setImporting] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
@@ -388,21 +389,20 @@ export default function ImportacaoPage() {
         </p>
       </div>
 
-      {/* Como funciona */}
-      <div className="card" style={{ padding: 20, marginBottom: 24, background: 'rgba(99,102,241,0.08)', border: '1px solid rgba(99,102,241,0.2)' }}>
-        <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, color: 'var(--primary)' }}>📋 Como importar em 3 passos:</div>
-        <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>
-          {['1. Baixe o modelo Excel da aba desejada', '2. Preencha com seus dados (ou cole de outro sistema)', '3. Faça upload e clique em Importar'].map((s, i) => (
-            <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
-              <div style={{ width: 24, height: 24, borderRadius: '50%', background: 'var(--primary)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, flexShrink: 0 }}>{i+1}</div>
-              {s.slice(3)}
-            </div>
-          ))}
-        </div>
+      {/* 16/12/2026 (telas limpas): os 3 passos numa linha; a explicação de vínculo e os exemplos ficam guardados. */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', marginBottom: 20, fontSize: 13 }}>
+        {['Baixe o modelo', 'Preencha com seus dados', 'Envie e clique em Importar'].map((t, i) => (
+          <span key={i} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span style={{ width: 22, height: 22, borderRadius: '50%', background: 'var(--primary)', color: 'white', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700 }}>{i + 1}</span>{t}
+          </span>
+        ))}
+        <button onClick={() => setVerVinculo(v => !v)} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: 'var(--primary)', cursor: 'pointer', fontSize: 13, textDecoration: 'underline', padding: 0 }}>
+          {verVinculo ? 'Fechar explicação' : 'Ordem certa e exemplos'}
+        </button>
       </div>
 
-      {/* Instrucoes de vinculo */}
-      <div className="card" style={{ padding: 24, marginBottom: 24, border: '1px solid rgba(245,158,11,0.3)', background: 'rgba(245,158,11,0.05)' }}>
+      {verVinculo && (
+      <div className="card" style={{ padding: 24, marginBottom: 24 }}>
         <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
           <span style={{ fontSize: 20 }}>🔗</span> Como os dados são vinculados entre as planilhas
         </div>
@@ -450,6 +450,7 @@ export default function ImportacaoPage() {
           <strong style={{ color: 'var(--primary)' }}>💡 Dica importante:</strong> Use o <strong>CPF</strong> como coluna de vínculo sempre que possível. Se o cliente não tiver CPF, o sistema usa o nome — mas o nome precisa ser <strong>idêntico</strong> em todas as planilhas.
         </div>
       </div>
+      )}
 
       {/* Tabs */}
       <div style={{ display: 'flex', gap: 8, marginBottom: 24, flexWrap: 'wrap' }}>

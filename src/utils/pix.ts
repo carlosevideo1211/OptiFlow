@@ -13,7 +13,11 @@
 // Monta o payload Pix estatico (BR Code) no formato EMV, com o valor fixo
 // (Pix "Copia e Cola" comum, sem passar por nenhuma API de banco/gateway —
 // so o texto que qualquer app de banco sabe ler).
-export function pixEMV(chave: string, valor: number, nome: string): string {
+// cidade (16/12/2026): a cidade da loja (store_settings.city) vai no campo 60 do Pix. Antes era sempre
+// "SAO PAULO". Sem cidade cadastrada, vai "BRASIL". Sem acento, maiúsculas, até 15 letras (regra do Pix).
+// O nome da loja também perde só o acento (antes "Ótica Visão" virava "tica Viso").
+export function pixEMV(chave: string, valor: number, nome: string, cidade?: string): string {
+  const cid = (cidade || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9 ]/g, '').trim().substring(0, 15) || 'BRASIL';
   const f = (id: string, vv: string) => id + String(vv.length).padStart(2, '0') + vv;
   const mai = f('00', 'BR.GOV.BCB.PIX') + f('01', chave);
   const amt = valor > 0 ? valor.toFixed(2) : '';
@@ -24,8 +28,8 @@ export function pixEMV(chave: string, valor: number, nome: string): string {
     f('53', '986') +
     (amt ? f('54', amt) : '') +
     f('58', 'BR') +
-    f('59', nome.substring(0, 25).replace(/[^A-Za-z0-9 ]/g, '')) +
-    f('60', 'SAO PAULO') +
+    f('59', nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 ]/g, '').trim().substring(0, 25) || 'LOJA') +
+    f('60', cid) +
     f('62', f('05', '***')) +
     '6304';
   let crc = 0xffff;

@@ -34,11 +34,25 @@ const TEMPLATE_AVISO_NEGATIVACAO = "aviso_negativacao";
 const TEMPLATE_NEGOCIACAO_DEBITO_ANTIGO = "negociacao_debito_antigo";
 // Lembrete anual de exame de vista (Consultas C5, 26/10/2026). Modelo MARKETING criado via meta-modelos-pix?acao=criar_retorno.
 const TEMPLATE_RETORNO_EXAME = "retorno_exame";
+// 16/12/2026: aviso de oculos prontos (modelo UTILITY, criado por meta-modelos-pix ?acao=criar_pronto).
+const TEMPLATE_PEDIDO_PRONTO = "pedido_pronto";
 const META_WABA_ID = Deno.env.get("META_WABA_ID") || "2124840844909179";
 
 // O lembrete de retorno so roda no canal Meta depois que a Meta APROVAR o modelo - antes disso cada tentativa falharia
 // e gastaria a cota diaria da loja (atrasando as cobrancas). Consulta uma vez por execucao.
 let statusModeloRetorno: string | null = null;
+// Situacao de outros modelos na Meta (consultada uma vez por execucao).
+const statusModelos: Record<string, string> = {};
+async function modeloAprovado(nome: string, token: string): Promise<boolean> {
+  if (!(nome in statusModelos)) {
+    try {
+      const r = await fetch(`${META_GRAPH_BASE}/${META_WABA_ID}/message_templates?name=${nome}&fields=name,status&access_token=${token}`);
+      const d = await r.json().catch(() => ({}));
+      statusModelos[nome] = String((d?.data || []).find((t: any) => t.name === nome)?.status || "AUSENTE");
+    } catch { statusModelos[nome] = "ERRO"; }
+  }
+  return statusModelos[nome] === "APPROVED";
+}
 async function modeloRetornoAprovado(token: string): Promise<boolean> {
   if (statusModeloRetorno === null) {
     try {
@@ -593,6 +607,7 @@ serve(async (req) => {
     aviso_negativacao: 0,
     negociacao_debito_antigo: 0,
     retorno_exame: 0,
+    pedido_pronto: 0,
     retorno_exame_modelo: null as string | null,
     erros: [] as string[],
     enviados_total: 0,
@@ -712,6 +727,35 @@ serve(async (req) => {
         enviosNestaExecucao++;
         enviosTenantAtual++;
         resultado.enviados_total++;
+      }
+
+      // ---------- 8) PEDIDO PRONTO (16/12/2026) ----------
+      // Avisa o cliente quando a OS passa para "pronta" (service_orders.pronta_em, gravado por gatilho no banco).
+      // So OS que ficaram prontas nos ultimos 3 dias (as antigas, de antes deste aviso existir, nao recebem).
+      // Uma vez por OS. Vem antes das cobrancas e do retorno: e o aviso que o cliente mais quer receber.
+      if (podeEnviarMais() && (canalInfo.canal !== "meta" || await modeloAprovado(TEMPLATE_PEDIDO_PRONTO, canalInfo.token))) {
+        const desde = new Date(Date.now() - 3 * 86400000).toISOString();
+        const prontas = await supabaseFetch(
+          `service_orders?tenant_id=eq.${tenant.id}&status=eq.pronta&pronta_em=gte.${desde}&customer_id=not.is.null&select=id,os_number,customer_id,customer_name`
+        );
+        for (const os of (Array.isArray(prontas) ? prontas : [])) {
+          if (!podeEnviarMais()) break;
+          const cliente = await supabaseFetch(`customers?id=eq.${os.customer_id}&select=name,whatsapp,phone,whatsapp_opt_out`);
+          if (cliente?.[0]?.whatsapp_opt_out) continue;
+          const telefone = cliente?.[0]?.whatsapp || cliente?.[0]?.phone;
+          if (!telefone) continue;
+          const refId = String(os.id);
+          if (recebeuHoje(os.customer_id)) continue;
+          if (await jaEnviado(tenant.id, "pedido_pronto", refId)) continue;
+          const nome = String(cliente?.[0]?.name || os.customer_name || "").split(" ")[0] || "cliente";
+          const numero = String(os.os_number || "").padStart(6, "0");
+          const texto = `Olá, ${nome}! Aqui é da ${loja}. Seus óculos (pedido nº ${numero}) estão prontos! Pode vir buscar quando quiser. Qualquer dúvida, é só responder esta mensagem.`;
+          const r = await enviarMensagem(canalInfo, telefone, { texto, templateName: TEMPLATE_PEDIDO_PRONTO, templateParams: [nome, loja, numero] });
+          await logTrigger(tenant.id, "pedido_pronto", refId, os.customer_id, telefone, r.ok, r.error);
+          registrarEnvio(os.customer_id);
+          if (r.ok) resultado.pedido_pronto++; else resultado.erros.push(`pedido_pronto ${os.id}: ${r.error}`);
+          await delayAleatorio(canalInfo.canal);
+        }
       }
 
       // ---------- 1) ANIVERSÁRIO ----------

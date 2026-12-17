@@ -211,7 +211,7 @@ export default function ReporPage() {
         + (fora.length ? `<div class="muted">Fora da grade: ${fora.map(i => `${descGrau(g.grade!.tipo, i)}: ${i.comprar}`).join('; ')}</div>` : '')
         + htmlGrade(g.nome, g.grade!.tipo, 'Estoque atual', (e, c, a, o) => g.grade!.estoque.get(k(e, c, a, o)) ?? 0, { zeroVermelho: true, mostrarZero: true });
     }).join('');
-    const outros = semGrade.length ? `<div class="print-page"><h3>Outros produtos</h3><table><thead><tr><th>Produto</th><th>Situação</th><th>Comprar</th></tr></thead><tbody>
+    const outros = semGrade.length ? `<div class="print-page"><h3>Armações, acessórios e outros itens</h3><table><thead><tr><th>Produto</th><th>Situação</th><th>Comprar</th></tr></thead><tbody>
       ${semGrade.map(g => `<tr><td style="text-align:left">${g.nome}</td><td>${g.info || ''}</td><td><b>${g.comprar}</b></td></tr>`).join('')}</tbody></table></div>` : '';
     const body = `<h2>${titulo}</h2><div class="muted">${hoje.split('-').reverse().join('/')} · ${pecasDoc} peças</div>${planilhas}${outros}`;
     abrirDocumentoImprimivel({ title: titulo, filename: `${arq}.pdf`, body, excel: { filename: `${arq}.xlsx` },
@@ -272,7 +272,7 @@ export default function ReporPage() {
         {verGrade === 'comprar' ? <GradeCompra tipo={lenteSel.grade!.tipo} itens={lenteSel.grade!.itens as any} /> : <GradeEstoque tipo={lenteSel.grade!.tipo} estoque={lenteSel.grade!.estoque} />}
       </div>}
       {outrosProd.length > 0 && <div className="card" style={{ padding: '4px 14px' }}>
-        <div style={{ padding: '10px 0 6px', fontWeight: 700, fontSize: 14 }}>Outros produtos</div>
+        <div style={{ padding: '10px 0 6px', fontWeight: 700, fontSize: 14 }}>Armações, acessórios e outros itens</div>
         {outrosProd.map(gr => <div key={gr.id} style={{ borderTop: '1px solid var(--border)' }}>
           <div onClick={() => gr.linhas.length && setAberto(aberto === gr.id ? null : gr.id)}
             style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '10px 0', fontSize: 14, cursor: gr.linhas.length ? 'pointer' : undefined }}>

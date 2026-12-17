@@ -11,6 +11,13 @@ import { abrirDocumentoImprimivel } from '../../utils/printDoc';
 import { PAGAMENTOS, formatDate, formatDateTime, type Sale, type StoreSettings } from './vendasTypes';
 import { pixEMV } from '../../utils/pix';
 
+// 16/12/2026: WhatsApp do cliente para o botão "Enviar ao cliente no WhatsApp" dos documentos (vazio = sem número).
+const whatsDoCliente = async (customerId: string | null | undefined): Promise<string> => {
+  if (!customerId) return '';
+  const { data } = await supabase.from('customers').select('whatsapp,phone').eq('id', customerId).maybeSingle();
+  return String((data as any)?.whatsapp || (data as any)?.phone || '').replace(/\D/g, '');
+};
+
 // ── Cabeçalho empresa para documentos ──
 export const getCabecalho = (s: StoreSettings | null) => {
   if (!s) return '<h2 style="text-align:center">ÓPTICA</h2>';
@@ -35,7 +42,7 @@ const baseStyle = `body{font-family:Arial,sans-serif;font-size:13px;padding:24px
   table{width:100%;border-collapse:collapse;margin:12px 0}th,td{border:1px solid #ccc;padding:6px 8px;font-size:12px}
   th{background:#f5f5f5;font-weight:bold}.assinatura{margin-top:40px;text-align:center}.linha{border-top:1px solid #333;margin:40px 0 6px}`;
 
-export const imprimirComprovante = (v: Sale, storeSettings: StoreSettings | null) => {
+export const imprimirComprovante = async (v: Sale, storeSettings: StoreSettings | null) => {
   // 26/10/2026 (teste do Carlos, venda #27785): "TOTAL PAGO" mostrava so o saldo (v.total). Pago de fato =
   // entrada + saldo; no crediario o saldo vira carne, entao pago = so a entrada.
   const totalCompra = Math.max(0, (v.subtotal || 0) - (v.discount || 0)) || ((v.total || 0) + (v.entrada || 0));
@@ -54,12 +61,15 @@ export const imprimirComprovante = (v: Sale, storeSettings: StoreSettings | null
     <div class="linha"></div><p class="assinatura">Assinatura do Cliente — ${v.customer_name}</p>
     <p style="text-align:center;font-size:10px;color:#999">${storeSettings?.city ? storeSettings.city + ', ' : ''}${formatDate(v.created_at)}</p>
   `;
+  const foneCompr = await whatsDoCliente(v.customer_id);
   abrirDocumentoImprimivel({
     title: 'Comprovante',
     filename: 'comprovante-venda-' + String(v.sale_number).padStart(4, '0') + '.pdf',
     css: baseStyle + `.total{font-size:20px;font-weight:bold;text-align:center;padding:12px;border:2px solid #333;border-radius:8px;margin:16px 0}`,
     body: bodyHtml,
     windowFeatures: 'width=840,height=900',
+    whatsapp: { phone: foneCompr, customer_name: v.customer_name || 'cliente',
+                descricao: 'comprovante da venda nº ' + v.sale_number },
   });
 };
 
@@ -96,7 +106,7 @@ export const imprimirCarne = async (v: Sale, storeSettings: StoreSettings | null
   const sPhone = storeSettings?.phone || '';
   const mkBC = (seed: number) => { const pat=[3,1,4,1,2,1,1,4,2,1,3,1,1,2,1,4,2,1,1,3,4,1,2,1,3,1,1,2,3,1,4,1,2,1,1,3,2,1,1,2,4,1,3,1]; return pat.map((b,i)=>'<span style="display:inline-block;height:42px;width:'+(b+(seed*3+i)%2)+'px;background:'+(i%2===0?'#000':'#fff')+'"></span>').join(''); };
   // pixEMV agora vem de src/utils/pix.ts (extraido daqui — ver comentario la).
-  const slip = (p: any, idx: number) => { const pN=p.installment_number||idx+1; const sd=String(v.sale_number||'').padStart(4,'0'); const ld=sd+String(pN).padStart(3,'0')+'0000000000000000000'; const vc=p.due_date?fmtD(p.due_date):'--'; const em=fmtD(v.created_at); const vs=fmtV(p.amount).replace('R$ ','').replace('R$','').trim(); const pp=sPix?pixEMV(sPix,p.amount,sName):''; const qi='qr_'+String(p.id||idx).replace(/-/g,''); return '<div class="sr"><div class="mn"><div class="sh"><span class="ss">'+sName+'</span><span class="sm"></span><span class="sp">'+pN+'/'+nP+'</span><span class="sd">'+sd+' / '+ld.slice(0,12)+'...</span></div><div class="fr"><div class="fb s"><span class="fl">Parcela</span><span class="fv">'+pN+'</span></div><div class="fb s"><span class="fl">Vencimento</span><span class="fv">'+vc+'</span></div><div class="fb xl"><span class="fl">Cliente</span><span class="fv">'+v.customer_name+'</span></div><div class="fb s"><span class="fl">Emissao</span><span class="fv">'+em+'</span></div></div><div class="in">O nao pagamento acarretara juros de R$ 0,07 ao dia. Pagavel somente na loja de origem.</div><div class="bc">'+mkBC(pN*11)+'</div><div class="fr" style="margin-top:4px"><div class="fb xs"><span class="fl">Nr.Doc</span><span class="fv">'+sd+'</span></div><div class="fb xxl"><span class="fl">&nbsp;</span><span class="fv fm">'+ld.slice(0,30)+'</span></div><div class="fb s"><span class="fl">Emissao</span><span class="fv">'+em+'</span></div><div class="fb sv"><span class="fl">Valor</span><span class="fv fb2">R$ '+vs+'</span></div></div></div><div class="ct">&#9986;</div><div class="st"><div class="s2"><span class="s2p">'+pN+'/'+nP+'</span><span class="s2d">'+sd+'</span></div><div class="sr2"><span class="sl">Vencimento</span><span class="sv">'+vc+'</span></div><div class="sr2 hi"><span class="sl">Valor Cobrado</span><span class="sv sb">R$ '+vs+'</span></div><div class="sr2" style="border:none;text-align:center;padding:2px 0;overflow:hidden"><span style="display:block;font-size:11px;font-weight:800;color:#000;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+v.customer_name+'</span></div>'+(pp?'<div id="'+qi+'" data-pix="'+pp+'" style="width:70px;height:70px;margin:4px auto 18px"></div><div style="text-align:center;margin-top:0"><span style="display:block;font-size:11px;font-weight:800;color:#000;word-break:break-all;line-height:1.3;padding:0 2px">Pix: '+sPix+'</span></div>':'')+'</div></div>'; };
+  const slip = (p: any, idx: number) => { const pN=p.installment_number||idx+1; const sd=String(v.sale_number||'').padStart(4,'0'); const ld=sd+String(pN).padStart(3,'0')+'0000000000000000000'; const vc=p.due_date?fmtD(p.due_date):'--'; const em=fmtD(v.created_at); const vs=fmtV(p.amount).replace('R$ ','').replace('R$','').trim(); const pp=sPix?pixEMV(sPix,p.amount,sName,sCity):''; const qi='qr_'+String(p.id||idx).replace(/-/g,''); return '<div class="sr"><div class="mn"><div class="sh"><span class="ss">'+sName+'</span><span class="sm"></span><span class="sp">'+pN+'/'+nP+'</span><span class="sd">'+sd+' / '+ld.slice(0,12)+'...</span></div><div class="fr"><div class="fb s"><span class="fl">Parcela</span><span class="fv">'+pN+'</span></div><div class="fb s"><span class="fl">Vencimento</span><span class="fv">'+vc+'</span></div><div class="fb xl"><span class="fl">Cliente</span><span class="fv">'+v.customer_name+'</span></div><div class="fb s"><span class="fl">Emissao</span><span class="fv">'+em+'</span></div></div><div class="in">O nao pagamento acarretara juros de R$ 0,07 ao dia. Pagavel somente na loja de origem.</div><div class="bc">'+mkBC(pN*11)+'</div><div class="fr" style="margin-top:4px"><div class="fb xs"><span class="fl">Nr.Doc</span><span class="fv">'+sd+'</span></div><div class="fb xxl"><span class="fl">&nbsp;</span><span class="fv fm">'+ld.slice(0,30)+'</span></div><div class="fb s"><span class="fl">Emissao</span><span class="fv">'+em+'</span></div><div class="fb sv"><span class="fl">Valor</span><span class="fv fb2">R$ '+vs+'</span></div></div></div><div class="ct">&#9986;</div><div class="st"><div class="s2"><span class="s2p">'+pN+'/'+nP+'</span><span class="s2d">'+sd+'</span></div><div class="sr2"><span class="sl">Vencimento</span><span class="sv">'+vc+'</span></div><div class="sr2 hi"><span class="sl">Valor Cobrado</span><span class="sv sb">R$ '+vs+'</span></div><div class="sr2" style="border:none;text-align:center;padding:2px 0;overflow:hidden"><span style="display:block;font-size:11px;font-weight:800;color:#000;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+v.customer_name+'</span></div>'+(pp?'<div id="'+qi+'" data-pix="'+pp+'" style="width:70px;height:70px;margin:4px auto 18px"></div><div style="text-align:center;margin-top:0"><span style="display:block;font-size:11px;font-weight:800;color:#000;word-break:break-all;line-height:1.3;padding:0 2px">Pix: '+sPix+'</span></div>':'')+'</div></div>'; };
   // CPF do cliente na capa do carne (pedido do Carlos, caso Tamiris/Otica do Povo, 26/10/2026).
   const { data: cliCpf } = v.customer_id ? await supabase.from('customers').select('cpf').eq('id', v.customer_id).maybeSingle() : { data: null as any };
   const cpfCarne = (cliCpf as any)?.cpf || '';
@@ -113,6 +123,8 @@ export const imprimirCarne = async (v: Sale, storeSettings: StoreSettings | null
     css,
     body: html,
     windowFeatures: 'width=800,height=960',
+    whatsapp: { phone: await whatsDoCliente(v.customer_id), customer_name: v.customer_name || 'cliente',
+                descricao: 'carnê da venda nº ' + v.sale_number },
     extraScripts: `
       __pd_loadScript('https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js').then(function(){
         document.querySelectorAll('[data-pix]').forEach(function(el){
