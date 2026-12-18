@@ -42,6 +42,8 @@ export default function PainelCobranca({ tenantId }: { tenantId: string }) {
   const [dados, setDados] = useState<Painel | null>(null);
   const [erro, setErro] = useState('');
   const [feirao, setFeirao] = useState<Feirao | null>(null);
+  // 17/12/2026: titulo com a campanha do dia (dezembro ou a do mes, jan-jun/2027). Os numeros somam todas.
+  const [campanha, setCampanha] = useState('Feirão Limpa Nome');
   const [detalhes, setDetalhes] = useState(false);
   // 14/12/2026: acordos SEM entrada (o cliente nao pagou nada na hora) - quantos ja pagaram a 1a parcela do acordo.
   const [semEntrada, setSemEntrada] = useState<{ total: number; pagaram: number; venceu: number } | null>(null);
@@ -53,6 +55,10 @@ export default function PainelCobranca({ tenantId }: { tenantId: string }) {
       if (error) setErro(error.message); else setDados(data as Painel);
     });
     supabase.rpc('cobranca_painel_feirao', { p_tenant: tenantId }).then(({ data }) => { if (vivo && data) setFeirao(data as Feirao); });
+    supabase.rpc('cobranca_campanha_atual').then(({ data }) => {
+      const c = data as { nome: string; fim: string } | null;
+      if (vivo && c?.nome) setCampanha(`${c.nome} (até ${String(c.fim).slice(8, 10)}/${String(c.fim).slice(5, 7)})`);
+    });
     (async () => {
       const { data: ac } = await supabase.from('cobranca_acordos').select('crediario_novo_id').eq('tenant_id', tenantId)
         .eq('status', 'fechado').eq('tipo', 'sem_entrada').not('crediario_novo_id', 'is', null);
@@ -108,7 +114,7 @@ export default function PainelCobranca({ tenantId }: { tenantId: string }) {
           <div style={{ fontSize: 30, fontWeight: 800 }}>{formatBRL(recTotal)}</div>
           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>{recQtd} parcelas com 30+ dias de atraso</div>
         </Card>
-        {feirao && <Card titulo="Feirão Limpa Nome (até 31/12)" cor="var(--border)">
+        {feirao && <Card titulo={campanha} cor="var(--border)">
           <div style={{ fontSize: 30, fontWeight: 800 }}>{formatBRL(Number(feirao.recebido))}</div>
           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>{feirao.fechados} acordos · meta {formatBRL(META_FEIRAO.valor)} e {META_FEIRAO.acordos} acordos</div>
         </Card>}
@@ -150,7 +156,7 @@ export default function PainelCobranca({ tenantId }: { tenantId: string }) {
         const TIPO: Record<string, string> = { vista: 'à vista', entrada: 'com entrada', sem_entrada: 'sem entrada' };
         return (
           <div className="card" style={{ padding: 20, marginBottom: 20, borderTop: '3px solid #10b981' }}>
-            <div style={{ fontWeight: 700, marginBottom: 12 }}>Feirão Limpa Nome (até 31/12)</div>
+            <div style={{ fontWeight: 700, marginBottom: 12 }}>{campanha}</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: 16, marginBottom: 14 }}>
               <div>
                 <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Recebido pelos acordos</div>

@@ -90,8 +90,10 @@ export default function RespostasCobranca({ tenantId, onVerCliente }: { tenantId
     if (a.phone) {
       const primeiro = (a.customers?.name || '').trim().split(/\s+/)[0];
       const prox = new Date(); prox.setMonth(prox.getMonth() + 1);
+      // 17/12/2026 (Carlos): brinde de quem quita - 10% num óculos novo, por 60 dias (a loja vê o aviso na venda/OS).
+      const brinde = new Date(Date.now() + 60 * 864e5).toLocaleDateString('pt-BR');
       const texto = a.tipo === 'vista'
-        ? `Pagamento de ${brl(a.pix_valor)} confirmado${primeiro ? ', ' + primeiro : ''}! ✅ Seu acordo do Feirão Limpa Nome está QUITADO. Obrigado pela confiança!`
+        ? `Pagamento de ${brl(a.pix_valor)} confirmado${primeiro ? ', ' + primeiro : ''}! ✅ Seu acordo do Feirão Limpa Nome está QUITADO. Obrigado pela confiança!\n\n🎁 Presente: 10% de desconto num óculos novo aqui na loja, até ${brinde}.`
         : `Entrada de ${brl(a.pix_valor)} confirmada${primeiro ? ', ' + primeiro : ''}! ✅ Seu acordo do Feirão Limpa Nome está ativo: faltam ${(a.n_parcelas || 1) - 1}x de ${brl(a.valor_parcela)}, a próxima em ${prox.toLocaleDateString('pt-BR')}. Vamos te lembrar antes de cada vencimento, com o Pix.`;
       const { data: env, error: errEnv } = await supabase.functions.invoke('whatsapp-manage', { body: { action: 'send_reply', phone: a.phone, text: texto } });
       if (errEnv || (env as any)?.ok === false) toast('Acordo fechado, mas a confirmação no WhatsApp não foi: ' + ((env as any)?.error || errEnv?.message || 'erro'), { icon: '⚠️', duration: 9000 });

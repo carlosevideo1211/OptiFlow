@@ -271,13 +271,13 @@ async function tratarAcordo(tenantId: string, phoneId: string, de: string, clien
       status: "aguardando_pagamento", expira_em: amanha.toISOString() });
     const desc = o.atualizado > o.vista ? ` (em vez de ${brl(o.atualizado)})` : "";
     await mandarPix(tenantId, phoneId, de, o.vista,
-      `Combinado${nome ? ", " + nome : ""}! Acordo do Feirão Limpa Nome feito: ${brl(o.vista)} à vista${desc}.\n\nPague pelo Pix (QR Code acima ou o código na próxima mensagem) até ${dataBR(amanha)}. Quando pagar, responda PAGUEI.`);
+      `Combinado${nome ? ", " + nome : ""}! Acordo do Feirão Limpa Nome feito: ${brl(o.vista)} à vista${desc}.\n\nPague pelo Pix (QR Code acima ou o código na próxima mensagem) até ${dataBR(amanha)}. Quando pagar, responda PAGUEI.\n\n🎁 Quitando o acordo, você ganha 10% de desconto num óculos novo aqui na loja.`);
     return true;
   }
   if (op === "parcelar") {
     await atualizarAcordo(ac.id, { ...base, status: "escolhendo" });
     const corpo = `Feirão Limpa Nome — para parcelar seu débito, escolha:\n\n✅ COM ENTRADA (sem juros): entrada de ${brl(o.pE)} hoje no Pix + ${o.nE - 1}x de ${brl(o.pE)} por mês. Total ${brl(o.original)}.\n\n` +
-      `📅 SEM ENTRADA (com juros): ${o.nS}x de ${brl(o.pS)}, a 1ª em 7 dias. Total ${brl(o.atualizado)}.`;
+      `📅 SEM ENTRADA (com juros): ${o.nS}x de ${brl(o.pS)}, a 1ª em 7 dias. Total ${brl(o.atualizado)}.\n\n🎁 Quitando o acordo, você ganha 10% de desconto num óculos novo aqui na loja.`;
     await metaEnviar(tenantId, phoneId, de, { type: "interactive", interactive: { type: "button", body: { text: corpo }, action: { buttons: [
       { type: "reply", reply: { id: `acordo:${ac.id}:entrada`, title: "Com entrada" } },
       { type: "reply", reply: { id: `acordo:${ac.id}:sem`, title: "Sem entrada" } },
