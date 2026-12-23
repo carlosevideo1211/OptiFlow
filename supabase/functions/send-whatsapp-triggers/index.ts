@@ -572,6 +572,16 @@ serve(async (req) => {
   const MANAUS_OFFSET_MS = 4 * 60 * 60 * 1000;
   const hoje = new Date(Date.now() - MANAUS_OFFSET_MS);
   const hojeStr = hoje.toISOString().split("T")[0];
+
+  // 23/12/2026 (pedido da Larissa): as mensagens automaticas so comecam as 10:30 de Manaus, para a loja ter tempo
+  // de dar baixa nos pagamentos da manha. O agendamento continua a cada 15 min desde as 8h (o vigia-cobranca confere
+  // se a rotina roda); antes desse horario ela so responde "cedo" e nao envia nada.
+  const INICIO_ENVIOS_MIN = 10 * 60 + 30;
+  if (hoje.getUTCHours() * 60 + hoje.getUTCMinutes() < INICIO_ENVIOS_MIN) {
+    return new Response(JSON.stringify({ ok: true, cedo: true, inicio: "10:30", enviados_total: 0 }), {
+      headers: { "Content-Type": "application/json" },
+    });
+  }
   // Lembrete ANTES do vencimento: 1 dia antes (era 5; mudado em 01/10/2026 a
   // pedido das lojas - 5 dias antes soava insistente). Vale para os dois canais.
   const DIAS_ANTES_LEMBRETE = 1;
