@@ -239,6 +239,33 @@ serve(async (req) => {
     return new Response(JSON.stringify({ ok: r.ok, status: r.status, resposta: r.d }), { headers: { "Content-Type": "application/json" } });
   }
 
+  // ?acao=criar_escolha -> quem tocou "Parcelar" no Feirao e nao escolheu a forma (23/12/2026, ok do Carlos).
+  // Os botoes "Com entrada" e "A vista" levam o id do acordo no payload (ver cobranca-acordo, acao=parados).
+  if (acao === "criar_escolha") {
+    const nome = "escolha_acordo_feirao";
+    if (existentes.some((t) => t.name === nome)) {
+      return new Response(JSON.stringify({ ja_existia: true, modelo: resumo(existentes.find((t) => t.name === nome)) }), { headers: { "Content-Type": "application/json" } });
+    }
+    const r = await gj(`${G}/${WABA_ID}/message_templates`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({
+        name: nome, language: "pt_BR", category: "UTILITY", allow_category_change: true,
+        components: [
+          { type: "BODY", text: "Olá {{1}}, aqui é da {{2}}. Você começou a negociar seu débito e faltou só escolher a forma:\n\nCom entrada: R$ {{3}} no Pix + {{4}}, sem juros.\nÀ vista no Pix: R$ {{5}}.\n\nVale até {{6}}. Toque numa opção abaixo.",
+            example: { body_text: [["Maria", "Ótica Evangelista", "117,00", "3x de R$ 117,00", "234,00", "31/12"]] } },
+          { type: "FOOTER", text: "Responda PARAR para não receber mais mensagens." },
+          { type: "BUTTONS", buttons: [
+            { type: "QUICK_REPLY", text: "Com entrada" },
+            { type: "QUICK_REPLY", text: "À vista" },
+            { type: "QUICK_REPLY", text: "Falar com a loja" },
+          ] },
+        ],
+      }),
+    });
+    return new Response(JSON.stringify({ ok: r.ok, status: r.status, resposta: r.d }), { headers: { "Content-Type": "application/json" } });
+  }
+
   // ?acao=criar_aviso -> aviso interno para o dono (vigia da cobranca, 11/11/2026). UTILITY, so texto.
   if (acao === "criar_aviso") {
     const nome = "aviso_sistema";

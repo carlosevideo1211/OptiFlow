@@ -138,7 +138,9 @@ function Conversa({ tenantId, cliente, fechar }: { tenantId: string; cliente: Cl
           <div style={{ fontSize: 13, color: '#f59e0b' }}>Passou de 24h desde a última mensagem do cliente: o WhatsApp só aceita ligação ou uma mensagem aprovada.</div>
           {cliente.intencao === 'parcelar' && texto && <div style={{ fontSize: 12, color: 'var(--text-muted)', whiteSpace: 'pre-wrap', maxHeight: 120, overflowY: 'auto' }}>Condições para falar na ligação:{'\n'}{texto}</div>}
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <button className="btn btn-primary" disabled={enviando} onClick={chamar}>{enviando ? 'Enviando...' : cliente.acordo_id ? '🔔 Lembrar do Pix' : '🔔 Chamar de volta'}</button>
+            {cliente.acordo_id || cliente.resposta_id
+              ? <button className="btn btn-primary" disabled={enviando} onClick={chamar}>{enviando ? 'Enviando...' : cliente.acordo_id ? '🔔 Lembrar do Pix' : '🔔 Chamar de volta'}</button>
+              : <a className="btn btn-primary" href={`https://wa.me/55${digitos}`} target="_blank" rel="noreferrer">Abrir no meu WhatsApp</a>}
           </div>
         </>)}
       </div>

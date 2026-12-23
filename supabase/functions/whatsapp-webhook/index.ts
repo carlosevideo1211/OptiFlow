@@ -11,6 +11,7 @@
 // (recomendado: confere a assinatura X-Hub-Signature-256 de cada chamada).
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import QRCode from "npm:qrcode@1.5.4";
+import { entenderEscolha } from "./escolha.ts";
 
 const SUPABASE_URL = "https://fkwamdnstrbvgheosalz.supabase.co";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
@@ -48,7 +49,8 @@ const so8 = (t?: string | null) => (t || "").replace(/\D/g, "").slice(-8);
 // alerta para o numero configurado na tela Mensagens (store_settings.
 // wa_alerta_numero), saindo pelo WhatsApp da loja conectado por QR Code
 // (Evolution). No maximo um aviso por cliente a cada 10 minutos.
-async function avisarLoja(tenantId: string, de: string, nomeContato: string, texto: string, msgId: string | null) {
+// 23/12/2026: esperando=true (o robo nao entendeu ou o cliente quer falar) avisa sempre, sem o limite de 10 minutos.
+async function avisarLoja(tenantId: string, de: string, nomeContato: string, texto: string, msgId: string | null, esperando = false) {
   try {
     if (!EVOLUTION_API_KEY) return;
     const ss = await db(`store_settings?tenant_id=eq.${tenantId}&select=wa_alerta_numero&limit=1`);
@@ -60,7 +62,7 @@ async function avisarLoja(tenantId: string, de: string, nomeContato: string, tex
 
     const dezMin = new Date(Date.now() - 10 * 60 * 1000).toISOString();
     const recentes = await db(`whatsapp_mensagens?tenant_id=eq.${tenantId}&phone=eq.${de}&direcao=eq.in&created_at=gte.${dezMin}&select=meta_message_id&limit=5`);
-    if (Array.isArray(recentes) && recentes.some((r: any) => r.meta_message_id !== msgId)) return; // ja avisou ha pouco
+    if (!esperando && Array.isArray(recentes) && recentes.some((r: any) => r.meta_message_id !== msgId)) return; // ja avisou ha pouco
 
     // Nome do cadastro de clientes, se o telefone bater (compara os 8 ultimos digitos).
     let nome = nomeContato || "";
@@ -71,7 +73,7 @@ async function avisarLoja(tenantId: string, de: string, nomeContato: string, tex
 
     const d = de.replace(/^55/, "");
     const fone = d.length >= 10 ? `(${d.slice(0, 2)}) ${d.slice(2, d.length - 4)}-${d.slice(-4)}` : de;
-    const aviso = `🔔 *OptiFlow* — nova mensagem no WhatsApp oficial
+    const aviso = `${esperando ? "🔔 *OptiFlow* — cliente negociando ESPERANDO a loja" : "🔔 *OptiFlow* — nova mensagem no WhatsApp oficial"}
 
 *${nome || fone}*${nome ? ` (${fone})` : ""}:
 ${(texto || "").slice(0, 300)}
@@ -234,6 +236,76 @@ async function atualizarAcordo(id: string, campos: Record<string, unknown>) {
   await db(`cobranca_acordos?id=eq.${id}`, { method: "PATCH", body: JSON.stringify(campos) });
 }
 
+const hojeManaus = () => new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10);
+
+const jaAvisadas = new Set<string>(); // mensagens que ja geraram o aviso "esperando a loja" (nao manda o aviso comum junto)
+
+// Poe o cliente na lista da loja ("Pediram para falar com a loja" e topo do "Ligar hoje") e avisa no WhatsApp da loja.
+// Uma vez so enquanto a loja nao resolver.
+async function esperarLoja(tenantId: string, phoneId: string, de: string, cliente: { id: string; name: string } | null, nomeContato: string,
+                           texto: string, msgId: string | null, responder = true) {
+  const filtro = cliente ? `customer_id=eq.${cliente.id}` : `phone=eq.${de}`;
+  const ja = await db(`cobranca_respostas?tenant_id=eq.${tenantId}&${filtro}&intencao=eq.falar_loja&status=eq.pendente&select=id&limit=1`);
+  if (Array.isArray(ja) && ja.length) return;
+  const contesta = /\b(nunca|nao) (comprei|fiz|devo|reconheco|fui|peguei)\b/.test(normal(texto));
+  const resposta = !responder ? null : contesta ? "Entendi. A loja vai conferir essa compra e falar com você." : "Certo! Alguém da loja vai falar com você em breve. Se preferir, é só tocar numa das opções da mensagem acima.";
+  await db("cobranca_respostas?on_conflict=meta_message_id", {
+    method: "POST", headers: { Prefer: "resolution=ignore-duplicates" },
+    body: JSON.stringify({ tenant_id: tenantId, customer_id: cliente?.id || null, phone: de, nome: cliente?.name || nomeContato || null,
+      intencao: "falar_loja", texto: texto.slice(0, 500), meta_message_id: msgId, resposta_auto: resposta, status: "pendente" }),
+  });
+  if (resposta) await responderCliente(tenantId, phoneId, de, resposta);
+  await avisarLoja(tenantId, de, nomeContato, texto, msgId, true);
+  if (msgId) jaAvisadas.add(msgId);
+}
+
+// 23/12/2026 (Carlos): cliente que esta escolhendo a forma do acordo e ESCREVE em vez de tocar no botao. O robo entende
+// (escolha.ts), CONFIRMA com os valores e so fecha com o SIM. O que nao entender vai para a loja. Devolve true se tratou.
+async function tratarEscolhaEscrita(tenantId: string, phoneId: string, de: string, cliente: { id: string; name: string } | null,
+                                    nomeContato: string, tipo: string, texto: string, msgId: string | null): Promise<boolean> {
+  if (!cliente || !["text", "audio"].includes(tipo)) return false;
+  const l = await db(`cobranca_acordos?tenant_id=eq.${tenantId}&customer_id=eq.${cliente.id}&status=eq.escolhendo&validade=gte.${hojeManaus()}&select=*&order=created_at.desc&limit=1`);
+  const ac = Array.isArray(l) ? l[0] : null;
+  if (!ac) return false;
+  // Alguem da loja falou com o cliente nas ultimas 12 horas: a conversa e da loja, o robo nao se mete.
+  const desde = new Date(Date.now() - 12 * 3600e3).toISOString();
+  const hum = await db(`whatsapp_mensagens?tenant_id=eq.${tenantId}&phone=ilike.*${de.slice(-8)}&direcao=eq.out&enviado_por=neq.robo&created_at=gte.${desde}&select=id&limit=1`);
+  if (Array.isArray(hum) && hum.length) return true;
+  if (tipo === "audio") { await esperarLoja(tenantId, phoneId, de, cliente, nomeContato, "[áudio]", msgId); return true; }
+  const o = await oferta(tenantId, cliente.id);
+  if (!o.qtd) return false;
+  const idade = ac.proposta_em ? Date.now() - new Date(ac.proposta_em).getTime() : Infinity;
+  const proposta: string | null = idade < 864e5 ? ac.proposta : null;
+  const e = entenderEscolha(texto, o, proposta);
+  if (e === "ignorar") return true;
+  if (e === null || e === "loja") { await esperarLoja(tenantId, phoneId, de, cliente, nomeContato, texto, msgId); return true; }
+  if (e === "sim") return await tratarAcordo(tenantId, phoneId, de, cliente, null, `acordo:${ac.id}:${proposta}`);
+
+  const nova = e === "nao" ? "opcoes" : e;
+  if (nova === proposta && idade < 10 * 60e3) {
+    // Repetiu a mesma escolha logo em seguida ("Esse de 3 vezes" / "117,00"): a confirmacao ja esta na tela dele.
+    // Mas se perguntou de novo depois de ver as opcoes, quem responde e a loja.
+    if (nova === "opcoes") await esperarLoja(tenantId, phoneId, de, cliente, nomeContato, texto, msgId);
+    return true;
+  }
+  await atualizarAcordo(ac.id, { proposta: nova, proposta_em: new Date().toISOString() });
+  const botao = (id: string, title: string) => ({ type: "reply", reply: { id: `acordo:${ac.id}:${id}`, title } });
+  const comEntrada = `entrada de ${brl(o.pE)} no Pix + ${o.nE - 1}x de ${brl(o.pE)} por mês, sem juros`;
+  let corpo: string, botoes: unknown[];
+  if (nova === "opcoes" || (nova === "entrada" && o.nE <= 1)) {
+    corpo = `Você pode fechar assim, com pagamento pelo Pix:\n\n💰 À VISTA: ${brl(o.vista)}${o.atualizado > o.vista ? ` (em vez de ${brl(o.atualizado)})` : ""}. É o menor valor.\n\n` +
+      (o.nE > 1 ? `✅ COM ENTRADA: ${comEntrada}.\n\n` : "") + `📅 SEM ENTRADA: ${o.nS}x de ${brl(o.pS)}, a 1ª em 7 dias.\n\nToque na opção que você prefere.`;
+    botoes = [botao("vista", "À vista"), ...(o.nE > 1 ? [botao("entrada", "Com entrada")] : []), botao("sem", "Sem entrada")];
+  } else {
+    const resumo = nova === "vista" ? `${brl(o.vista)} à vista no Pix`
+      : nova === "entrada" ? comEntrada : `${o.nS}x de ${brl(o.pS)}, a 1ª em 7 dias. Total ${brl(o.atualizado)}`;
+    corpo = `Só para confirmar: ${resumo}.\n\nPosso fechar assim?`;
+    botoes = [botao(nova, "Sim, confirmo"), botao("opcoes", "Ver outra opção")];
+  }
+  await metaEnviar(tenantId, phoneId, de, { type: "interactive", interactive: { type: "button", body: { text: corpo }, action: { buttons: botoes } } }, corpo);
+  return true;
+}
+
 // Devolve true quando a mensagem foi tratada como parte de um acordo.
 async function tratarAcordo(tenantId: string, phoneId: string, de: string, cliente: { id: string; name: string } | null,
                             intencao: string | null, botaoId: string | null): Promise<boolean> {
@@ -244,6 +316,11 @@ async function tratarAcordo(tenantId: string, phoneId: string, de: string, clien
     const l = await db(`cobranca_acordos?id=eq.${id}&tenant_id=eq.${tenantId}&select=*&limit=1`);
     ac = l?.[0]; op = o;
     if (!ac) return false;
+    if (ac.status === "expirado" || ac.status === "cancelado" || (ac.status === "escolhendo" && String(ac.validade || "9999") < hojeManaus())) {
+      await metaEnviar(tenantId, phoneId, de, { type: "text", text: { body: "Essa oferta já venceu. Alguém da loja vai falar com você por aqui para ver uma nova condição." } }, "oferta vencida");
+      await esperarLoja(tenantId, phoneId, de, cliente, cliente?.name || "", "Tocou numa oferta vencida do Feirão", null, false);
+      return true;
+    }
     if (ac.status !== "escolhendo") {
       await metaEnviar(tenantId, phoneId, de, { type: "text", text: { body: "Esse acordo já foi registrado. Qualquer dúvida, é só falar com a loja por aqui." } }, "acordo já registrado");
       return true;
@@ -274,6 +351,7 @@ async function tratarAcordo(tenantId: string, phoneId: string, de: string, clien
       `Combinado${nome ? ", " + nome : ""}! Acordo do Feirão Limpa Nome feito: ${brl(o.vista)} à vista${desc}.\n\nPague pelo Pix (QR Code acima ou o código na próxima mensagem) até ${dataBR(amanha)}. Quando pagar, responda PAGUEI.\n\n🎁 Quitando o acordo, você ganha 10% de desconto num óculos novo aqui na loja.`);
     return true;
   }
+  if (op === "opcoes") op = "parcelar"; // botao "Ver outra opcao"
   if (op === "parcelar") {
     await atualizarAcordo(ac.id, { ...base, status: "escolhendo" });
     const corpo = `Feirão Limpa Nome — para parcelar seu débito, escolha:\n\n✅ COM ENTRADA (sem juros): entrada de ${brl(o.pE)} hoje no Pix + ${o.nE - 1}x de ${brl(o.pE)} por mês. Total ${brl(o.original)}.\n\n` +
@@ -321,8 +399,10 @@ async function tratarResposta(tenantId: string, phoneId: string, de: string, nom
       return;
     }
     let intencao = classificar(tipo, texto);
-    if (!intencao) return;
     const cliente = await acharCliente(tenantId, de);
+    // "1" no meio da escolha nao e "pagar a vista" (as opcoes nao sao numeradas): deixa o robo mostrar as opcoes.
+    if ((!intencao || /^\s*1\s*$/.test(texto)) && await tratarEscolhaEscrita(tenantId, phoneId, de, cliente, nomeContato, tipo, texto, msgId)) return;
+    if (!intencao) return;
     if ((intencao === "pagar_vista" || intencao === "parcelar") && await tratarAcordo(tenantId, phoneId, de, cliente, intencao, null)) return;
     if (intencao === "comprovante") {
       // Imagem/documento so vira "PAGUEI" se o cliente tem parcela vencida ou vencendo em ate 3 dias.
@@ -436,8 +516,8 @@ serve(async (req) => {
           });
           if (tipo !== "reaction") {
             await tratarResposta(tenantId, phoneId, String(m.from || "").replace(/\D/g, ""), nomes[m.from] || "", tipo, texto, m.id || null,
-              m.interactive?.button_reply?.id || null);
-            await avisarLoja(tenantId, String(m.from || "").replace(/\D/g, ""), nomes[m.from] || "", texto, m.id || null);
+              m.interactive?.button_reply?.id || (String(m.button?.payload || "").startsWith("acordo:") ? m.button.payload : null));
+            if (!jaAvisadas.delete(m.id)) await avisarLoja(tenantId, String(m.from || "").replace(/\D/g, ""), nomes[m.from] || "", texto, m.id || null);
           }
         }
 
