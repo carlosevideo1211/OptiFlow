@@ -84,7 +84,7 @@ export default function LigarHoje({ tenantId }: { tenantId: string }) {
                 </div>
               </div>
               <a className="btn btn-secondary" style={{ padding: '6px 12px', fontSize: 13 }} href={`tel:+55${d}`}>📞 ({d.slice(0, 2)}) {d.slice(2, -4)}-{d.slice(-4)}</a>
-              <BotaoConversa tenantId={tenantId} cliente={{ nome: l.nome, phone: l.telefone, customer_id: l.customer_id, intencao: l.motivo.startsWith('Quis parcelar') ? 'parcelar' : undefined }}
+              <BotaoConversa tenantId={tenantId} aoFechar={carregar} cliente={{ nome: l.nome, phone: l.telefone, customer_id: l.customer_id, intencao: l.motivo.startsWith('Quis parcelar') ? 'parcelar' : undefined }}
                 estilo={() => ({ padding: '6px 12px', fontSize: 13, fontWeight: 600, borderRadius: 8, cursor: 'pointer', border: '1px solid var(--border)', background: 'transparent', color: 'var(--text)' })} />
               <button className="btn" style={{ padding: '6px 12px', fontSize: 13, background: '#6366f1', color: '#fff' }}
                 onClick={() => { setAberto(aberto === l.customer_id ? null : l.customer_id); setObs(''); setData(''); }}>Anotar resultado</button>

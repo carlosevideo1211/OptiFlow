@@ -196,7 +196,7 @@ export default function RespostasCobranca({ tenantId, onVerCliente }: { tenantId
                       <button style={btn('#f87171')} onClick={() => cancelarAcordo(a)}>Cancelar acordo</button>
                     </>)}
                     {maisAcordo !== a.id && comp.itensDe(clienteAcordo(a)).length > 0 && <ComprovanteAcoes comp={comp} podeAnexar={false} usuario={usuario} estilo={btn} cliente={clienteAcordo(a)} />}
-                    <BotaoConversa tenantId={tenantId} estilo={btn} cliente={{ nome: a.customers?.name || 'Cliente', phone: a.phone, customer_id: a.customer_id, acordo_id: a.id, pixValor: a.pix_valor }} />
+                    <BotaoConversa tenantId={tenantId} estilo={btn} aoFechar={carregar} cliente={{ nome: a.customers?.name || 'Cliente', phone: a.phone, customer_id: a.customer_id, acordo_id: a.id, pixValor: a.pix_valor }} />
                     <button style={{ ...btn('#94a3b8'), border: '1px solid var(--border)' }} onClick={() => setMaisAcordo(maisAcordo === a.id ? null : a.id)}>{maisAcordo === a.id ? 'Menos' : 'Mais ▾'}</button>
                     <button style={{ ...btn('#22c55e'), background: 'rgba(34,197,94,.12)' }} disabled={fechando === a.id} onClick={() => pagamentoRecebido(a)}>{fechando === a.id ? 'Fechando...' : 'Pagamento recebido'}</button>
                   </div>
@@ -255,7 +255,7 @@ export default function RespostasCobranca({ tenantId, onVerCliente }: { tenantId
                     {g.intencao === 'paguei' && <BotaoContestar tenantId={tenantId} estilo={btn} cliente={{ nome: r.nome || fone(r.phone), phone: r.phone, customer_id: r.customer_id }}
                       onContestado={() => marcar(r, 'nao_pago')} />}
                     {r.nome && <button style={btn('#94a3b8')} onClick={() => onVerCliente(r.nome!)}>Ver parcelas</button>}
-                    <BotaoConversa tenantId={tenantId} estilo={btn} cliente={{ nome: r.nome || fone(r.phone), phone: r.phone, customer_id: r.customer_id, resposta_id: r.id, intencao: r.intencao }} />
+                    <BotaoConversa tenantId={tenantId} estilo={btn} aoFechar={carregar} cliente={{ nome: r.nome || fone(r.phone), phone: r.phone, customer_id: r.customer_id, resposta_id: r.id, intencao: r.intencao }} />
                     {g.intencao === 'paguei' ? (<>
                       {acordoDele
                         ? <button style={{ ...btn('#22c55e'), background: 'rgba(34,197,94,.12)' }} disabled={fechando === acordoDele.id} onClick={() => pagamentoRecebido(acordoDele)}>{fechando === acordoDele.id ? 'Fechando...' : 'Pagamento recebido (acordo)'}</button>

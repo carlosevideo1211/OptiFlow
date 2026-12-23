@@ -570,6 +570,105 @@ serve(async (req) => {
       return json({ ok: true });
     }
 
+    // ---------- FECHAR ACORDO PELA CONVERSA (23/12/2026, pedido do Carlos) ----------
+    // A loja conversou e o cliente decidiu: registra o acordo do Feirao e manda o Pix. So as condicoes do Feirao, com os
+    // valores calculados AQUI (a tela manda so a opcao). Mesmas contas do whatsapp-webhook (oferta/tratarAcordo).
+    // Fora das 24h da Meta o acordo e registrado e a mensagem com o Pix volta para a loja copiar e mandar.
+    if (action === "fechar_acordo") {
+      const cid = String(body.customer_id || ""), opcao = String(body.opcao || "");
+      if (!/^[0-9a-f-]{36}$/i.test(cid) || !["vista", "entrada", "sem"].includes(opcao)) return json({ ok: false, error: "Escolha a forma do acordo." }, 400);
+      const [tn] = await supabaseFetch(`tenants?id=eq.${tenant.id}&select=cobranca_nova`);
+      if (!tn?.cobranca_nova) return json({ ok: false, error: "Acordo do Feirão não está ligado nesta loja." }, 400);
+      const [cli] = await supabaseFetch(`customers?id=eq.${cid}&tenant_id=eq.${tenant.id}&select=id,name,phone,whatsapp`);
+      if (!cli) return json({ ok: false, error: "Cliente não encontrado nesta loja." }, 400);
+      const o = await supabaseFetch("rpc/cobranca_oferta", { method: "POST", body: JSON.stringify({ p_tenant: tenant.id, p_customer: cid }) });
+      if (!o?.ativo) return json({ ok: false, error: "Não tem Feirão hoje." }, 400);
+      if (!o.qtd) return json({ ok: false, error: "Este cliente não tem parcela vencida que entre no Feirão." }, 400);
+      const r2 = (v: number) => Math.round(v * 100) / 100, brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+      const original = Number(o.original), juros = Number(o.juros || 0), atualizado = r2(original + juros), vista = Number(o.vista);
+      const nE = Math.max(1, Math.min(4, Math.floor(original / 100))), nS = Math.max(1, Math.min(4, Math.floor(atualizado / 100)));
+      const pE = Math.floor((original / nE) * 100) / 100, pS = Math.floor((atualizado / nS) * 100) / 100;
+      if (opcao === "entrada" && nE <= 1) return json({ ok: false, error: "Para esse valor o acordo é só à vista ou sem entrada." }, 400);
+
+      const digitos = String(cli.whatsapp || cli.phone || "").replace(/\D/g, "");
+      const para = digitos.length < 10 ? "" : digitos.startsWith("55") && digitos.length >= 12 ? digitos : `55${digitos}`;
+      const amanha = new Date(Date.now() + 864e5), dataBR = (d: Date) => d.toLocaleDateString("pt-BR", { timeZone: "America/Manaus" });
+      const campos = { parcelas_originais: o.ids, valor_original: original, valor_juros: juros, valor_vista: vista, aceito_em: new Date().toISOString(),
+        validade: o.fim, status: "aguardando_pagamento", obs: `fechado na conversa por ${profile.full_name || "loja"}`,
+        ...(opcao === "vista" ? { tipo: "vista", n_parcelas: 1, valor_parcela: vista, valor_acordo: vista, pix_valor: vista, expira_em: amanha.toISOString() }
+          : opcao === "entrada" ? { tipo: "entrada", n_parcelas: nE, valor_parcela: pE, valor_acordo: original, pix_valor: pE, expira_em: amanha.toISOString() }
+          : { tipo: "sem_entrada", n_parcelas: nS, valor_parcela: pS, valor_acordo: atualizado, pix_valor: pS, expira_em: null }) };
+      // Aproveita o acordo aberto do cliente (oferta, escolhendo ou Pix que nao pagou); sem nenhum, cria.
+      const abertos = await supabaseFetch(`cobranca_acordos?tenant_id=eq.${tenant.id}&customer_id=eq.${cid}&status=in.(ofertado,escolhendo,aguardando_pagamento)&select=id&order=created_at.desc&limit=1`);
+      const aberto = Array.isArray(abertos) ? abertos[0] : null;
+      const salvo = await supabaseFetch(aberto ? `cobranca_acordos?id=eq.${aberto.id}&status=in.(ofertado,escolhendo,aguardando_pagamento)` : "cobranca_acordos", {
+        method: aberto ? "PATCH" : "POST", headers: { Prefer: "return=representation" },
+        body: JSON.stringify(aberto ? campos : { ...campos, tenant_id: tenant.id, customer_id: cid, phone: para || null }) });
+      const acordo = Array.isArray(salvo) ? salvo[0] : null;
+      if (!acordo?.id) return json({ ok: false, error: "Não foi possível registrar o acordo. Atualize a tela e tente de novo." }, 400);
+      if (opcao === "sem") {
+        const f = await supabaseFetch("rpc/cobranca_fechar_acordo", { method: "POST", body: JSON.stringify({ p_acordo: acordo.id, p_por: profile.full_name || "loja" }) });
+        if (!f?.ok) return json({ ok: false, error: "O acordo foi registrado, mas o carnê não foi criado: " + (f?.message || "erro") }, 400);
+      }
+      await supabaseFetch(`cobranca_respostas?tenant_id=eq.${tenant.id}&customer_id=eq.${cid}&status=eq.pendente&intencao=in.(falar_loja,nao_consigo,pagar_vista,parcelar)`, {
+        method: "PATCH", headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ status: "resolvido", resolvido_em: new Date().toISOString(), resolvido_por: profile.full_name || "loja" }) });
+
+      const nome = String(cli.name || "").trim().split(/\s+/)[0];
+      const texto = opcao === "vista"
+        ? `Combinado${nome ? ", " + nome : ""}! Acordo do Feirão Limpa Nome: ${brl(vista)} à vista no Pix, até ${dataBR(amanha)}. Quando pagar, responda PAGUEI.\n\n🎁 Quitando o acordo, você ganha 10% de desconto num óculos novo aqui na loja.`
+        : opcao === "entrada"
+        ? `Combinado${nome ? ", " + nome : ""}! Acordo do Feirão Limpa Nome: entrada de ${brl(pE)} no Pix, até ${dataBR(amanha)}. Depois, ${nE - 1}x de ${brl(pE)} por mês, sem juros. Quando pagar a entrada, responda PAGUEI.`
+        : `Combinado${nome ? ", " + nome : ""}! Seu acordo do Feirão Limpa Nome ficou em ${nS}x de ${brl(pS)}. A 1ª vence em ${dataBR(new Date(Date.now() + 7 * 864e5))} e as outras todo mês no mesmo dia. Se quiser já pagar a 1ª, use o Pix.`;
+      const [ss] = await supabaseFetch(`store_settings?tenant_id=eq.${tenant.id}&select=pix_key,name`);
+      const chave = String(ss?.pix_key || "").trim(), valorPix = Number(campos.pix_valor);
+      const nomePix = String(ss?.name || tenant.company_name || "Loja").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      const codigo = chave ? pixEMV(chave, valorPix, nomePix) : "";
+      const copiar = codigo ? `${texto}\n\nPix copia e cola:\n${codigo}` : texto;
+
+      // Envio: a Meta so aceita mensagem livre ate 24h depois da ultima mensagem do cliente.
+      let enviado = false, motivo = "";
+      try {
+        if (!para) motivo = "cliente sem WhatsApp no cadastro";
+        else if (!usaMeta) {
+          if (!tenant.whatsapp_instance_name) motivo = "WhatsApp não conectado";
+          else { const r = await enviarMensagem({ canal: "evolution", instance: tenant.whatsapp_instance_name }, para, { texto, ...(chave ? { pix: { chave, nome: nomePix, valor: valorPix } } : {}) } as any); enviado = r.ok; motivo = r.error || ""; }
+        } else {
+          const cred = await credenciaisMeta(tenant.id);
+          const ult = await supabaseFetch(`whatsapp_mensagens?tenant_id=eq.${tenant.id}&direcao=eq.in&phone=like.*${para.slice(-8)}&created_at=gte.${new Date(Date.now() - 23.9 * 3600e3).toISOString()}&select=id,phone&order=created_at.desc&limit=1`);
+          if (!cred) motivo = "WhatsApp oficial não configurado";
+          else if (!Array.isArray(ult) || !ult.length) motivo = "passou de 24h da última mensagem do cliente";
+          else {
+            const dest = ult[0].phone;
+            const mandar = async (corpo: any, tela: string) => {
+              const res = await fetch(`${META_GRAPH_BASE}/${cred.phoneId}/messages`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${cred.token}` },
+                body: JSON.stringify({ messaging_product: "whatsapp", to: dest, ...corpo }), signal: AbortSignal.timeout(20000) });
+              const d = await res.json().catch(() => ({}));
+              await supabaseFetch("whatsapp_mensagens", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({
+                tenant_id: tenant.id, phone: dest, direcao: "out", tipo: corpo.type, texto: tela, meta_message_id: d?.messages?.[0]?.id || null,
+                status: res.ok ? "sent" : "failed", erro: res.ok ? null : String(d?.error?.message || res.status).slice(0, 200), enviado_por: profile.full_name || "loja", lida: true }) });
+              if (!res.ok) motivo = String(d?.error?.message || `HTTP ${res.status}`);
+              return res.ok;
+            };
+            let midia = "";
+            if (codigo) {
+              try {
+                const url: string = await QRCode.toDataURL(codigo, { errorCorrectionLevel: "M", margin: 2, width: 480 });
+                const form = new FormData();
+                form.append("messaging_product", "whatsapp"); form.append("type", "image/png");
+                form.append("file", new Blob([Uint8Array.from(atob(url.split(",")[1]), (c) => c.charCodeAt(0))], { type: "image/png" }), "pix.png");
+                const up = await fetch(`${META_GRAPH_BASE}/${cred.phoneId}/media`, { method: "POST", headers: { Authorization: `Bearer ${cred.token}` }, body: form, signal: AbortSignal.timeout(20000) });
+                midia = (await up.json().catch(() => ({})))?.id || "";
+              } catch { /* sem a imagem vai o texto com o codigo */ }
+            }
+            enviado = midia ? await mandar({ type: "image", image: { id: midia, caption: texto } }, "[imagem Pix] " + texto) : await mandar({ type: "text", text: { body: texto } }, texto);
+            if (enviado && codigo) enviado = await mandar({ type: "text", text: { body: codigo } }, codigo);
+          }
+        }
+      } catch (e) { enviado = false; motivo = motivo || String(e).slice(0, 120); }
+      return json({ ok: true, acordo: acordo.id, enviado, motivo: enviado ? undefined : motivo, copiar, telefone: para });
+    }
+
     // ---------- COMPROVANTE EM PDF (recibo de parcela / termo de quitacao) ----------
     // O PDF e gerado na janela do documento (mesmo do "Baixar PDF") e chega aqui em base64.
     // Evolution: vai como documento com legenda. Meta: tenta o documento direto (vale ate 24h
