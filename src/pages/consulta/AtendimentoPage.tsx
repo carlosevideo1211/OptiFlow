@@ -11,6 +11,7 @@ import {
 import toast from 'react-hot-toast';
 import { bloco, linhas, tabela, htmlExames, CSS_FICHA_PAGINAS, PAGINAR_FICHA, TONO_TECNICAS, TONO_PADRAO } from './fichaExames';
 import { carregarFormasPagamento, comFormaAtual } from './formasPagamento';
+import { receituarioFaixa, fichaFaixa, type ModeloImpressao } from './modeloFaixa';
 import EscolherAvaliacoes, { SECAO_KEY_MAP } from './EscolherAvaliacoes';
 import { abrirDocumentoImprimivel, getCabecalhoLoja, tintColor, CABECALHO_COR_PADRAO, type DadosLoja } from '../../utils/printDoc';
 import {
@@ -59,6 +60,8 @@ export default function AtendimentoPage() {
     subjetivo: false, ambulatorial: false
   });
   const [secaoOrder, setSecaoOrder] = useState<Accordion[]>([]);
+  // Modelo proprio de receita e ficha da clinica (so quem tem ficha_layout.modelo_impressao; hoje a The Opto).
+  const [modeloDoc, setModeloDoc] = useState<ModeloImpressao | null>(null);
   const [rodapeConfig, setRodapeConfig] = useState<{ ativo: boolean; html: string }>({ ativo: false, html: '' });
   const secOrder = (a: Accordion) => { const i = secaoOrder.indexOf(a); return i === -1 ? 999 : i; };
   const secVisible = (a: Accordion) => secaoOrder.length === 0 || secaoOrder.includes(a);
@@ -213,6 +216,7 @@ export default function AtendimentoPage() {
     supabase.from('clinic_settings').select('ficha_layout').eq('tenant_id', tenantId).maybeSingle()
       .then(({ data }) => {
         const fl = (data as any)?.ficha_layout;
+        setModeloDoc(fl?.modelo_impressao?.nome === 'faixa' ? fl.modelo_impressao : null);
         if (fl && Array.isArray(fl.secoes)) {
           const ordem = fl.secoes.filter((s: any) => s.ativo).map((s: any) => SECAO_KEY_MAP[s.key]).filter(Boolean) as Accordion[];
           setSecaoOrder(ordem);
@@ -900,11 +904,32 @@ export default function AtendimentoPage() {
       }
     };
 
+  const slugPaciente = (n: string) => (n || 'paciente').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
   const handlePrint = () => {
     const nome = consultation?.customer_name ?? '';
     const prof = docProfissional || consultation?.professional_name || '';
     const dt = date ? new Date(date + 'T12:00:00').toLocaleDateString('pt-BR') : '';
     const validade = date ? new Date(new Date(date+'T12:00:00').setFullYear(new Date(date+'T12:00:00').getFullYear()+1)).toLocaleDateString('pt-BR') : '—';
+
+    if (modeloDoc) {
+      abrirDocumentoImprimivel({
+        title: 'Ficha Clínica — ' + nome,
+        filename: 'ficha-clinica-' + slugPaciente(nome) + '.pdf',
+        ...fichaFaixa(modeloDoc, clinicaBranding, {
+          nome, data: dt, validade: date ? validade : '', profissional: prof,
+          anamnese: { queixa, ultimoExame: ultExameData ? new Date(ultExameData+'T12:00:00').toLocaleDateString('pt-BR') : '', sintomas: sintomas.join(', '),
+            ocular: doencasOculares.join(', '), sistemicas: doencasSistemicas.join(', '), medicamentos: medicamentos.join(', '), familiares: antFamiliares.join(', '),
+            oculos: usaOculos ? 'Sim' : 'Não', lc: usaLC ? 'Sim' : 'Não', obs: anamneseObs },
+          exames: { ultRx, av, bio, cerat, tono, tonoTecnica: tonoTecnicaFinal, foro, oftal, reflex, motor, ppc, reservas,
+            subjOd, subjOe, subjObs, afin, adic, ampl, flex, ambul, retinDin, retinEst },
+          rxOd, rxOe, adicao: rxAdicao, lc: { od: lcOd, oe: lcOe, lente: lcLente, obs: lcObs },
+          dx: { refrativo: dxRefrativo, motor: dxMotor, ocular: dxOcular, conduta: dxConduta.join(', '), controle: dxControle, obs: dxObs },
+        }),
+        windowFeatures: 'width=880,height=1000',
+      });
+      return;
+    }
 
     const secao = (titulo: string) => `<div class="secao">${titulo}</div>`;
 
@@ -1008,6 +1033,21 @@ export default function AtendimentoPage() {
     validade.setFullYear(validade.getFullYear() + 1);
     const validadeTxt = validade.toLocaleDateString('pt-BR');
     const cidade = docCidade || '';
+
+    if (modeloDoc) {
+      abrirDocumentoImprimivel({
+        title: 'Receituário — ' + nome,
+        filename: 'receituario-' + slugPaciente(nome) + '.pdf',
+        ...receituarioFaixa(modeloDoc, clinicaBranding, {
+          nome, data: dt, validade: validadeTxt, profissional: prof,
+          idade: docIdade || (idadeAnos != null && idadeAnos >= 0 ? `${idadeAnos} ${idadeAnos === 1 ? 'ano' : 'anos'}` : ''),
+          rxOd, rxOe, adicao: rxAdicao, tipoLente: rxTipoLente, tratamento: rxTratamento, obs: anamneseObs,
+        }),
+        windowFeatures: 'width=880,height=1000',
+        ...whatsDoc('receituário de óculos'),
+      });
+      return;
+    }
 
     const linhaRx = (olho: string, rx: Record<string, string>) => `
       <tr>

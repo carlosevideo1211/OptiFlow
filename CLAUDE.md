@@ -959,3 +959,14 @@ MRR (Ativos) corrigido de R$ 550,00 para R$ 770,00.
 - TRAVA DO FIM DO FEIRAO (14/12, ok do Carlos): cobranca-acordo nao manda oferta depois de VALIDADE (2026-12-31) - no
   lote diario (devolve feirao_acabou) e no ofertar de 1 cliente; o lembrete ja tinha a trava. PUBLICADA. Simulacao do lote
   em 14/12: 0 candidatos novos (todos os clientes elegiveis ja receberam a oferta).
+
+## Sessao 29/12/2026 - Modelo proprio de receita e ficha (The Opto)
+- Marcos Nain mandou o modelo (receituario 1 folha + ficha clinica 3 folhas). src/pages/consulta/modeloFaixa.ts
+  (receituarioFaixa, fichaFaixa) + logo em public/modelos/the-opto-logo.png. Vale para "Imprimir Receita"/"Receita de oculos" e
+  "Imprimir"/"Ficha clinica" (AtendimentoPage) SO na conta com clinic_settings.ficha_layout.modelo_impressao (jsonb:
+  nome 'faixa', cor, logo, frase, frase_autor, contato, endereco, calcular_perto). Sem a chave = documentos de sempre.
+  Ligar/desligar: Claude outputs/modelo_the_opto/ligar_modelo_the_opto.sql.
+- Tipo de lente e tratamento sao texto livre: lerTipoLente/lerTratamento marcam os quadradinhos; o que sobra sai escrito
+  ("Outro: Max lux..."). Exames preenchidos que o modelo nao tem viram a folha "Exames complementares". Texto longo encolhe
+  o espacamento da folha (--k) para caber no A4. PERTO: calcular_perto=true (The Opto) = esferico de longe + adicao, mesmo cil/eixo; a DNP de perto sai com traco.
+- Prontuario, atestado, laudo e demais documentos continuam no visual antigo.
