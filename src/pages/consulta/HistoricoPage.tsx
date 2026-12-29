@@ -3,6 +3,8 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../lib/supabase';
 import { ArrowLeft, Printer, Eye } from 'lucide-react';
+import { useModeloDoc } from './useModeloDoc';
+import { receituarioFaixa } from './modeloFaixa';
 import { abrirDocumentoImprimivel } from '../../utils/printDoc';
 
 function fmtRx(v: any): string {
@@ -41,6 +43,8 @@ export default function HistoricoPage() {
   const [consultas, setConsultas] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [customerName, setCustomerName] = useState('');
+  const modeloDoc = useModeloDoc(tenantId);
+  const [nascimento, setNascimento] = useState('');
 
   useEffect(() => {
     if (!tenantId || !customerId) return;
@@ -59,10 +63,33 @@ export default function HistoricoPage() {
       setLoading(false);
     };
     load();
+    supabase.from('customers').select('birth_date').eq('id', customerId).eq('tenant_id', tenantId).maybeSingle()
+      .then(({ data }) => setNascimento(data?.birth_date ? String(data.birth_date).slice(0, 10) : ''));
   }, [tenantId, customerId]);
 
   const handlePrint = (c: any) => {
     const validade = c.date ? new Date(new Date(c.date + 'T12:00:00').setFullYear(new Date(c.date + 'T12:00:00').getFullYear() + 1)).toLocaleDateString('pt-BR') : '—';
+
+    // Clinica com modelo proprio (The Opto): a mesma receita do atendimento.
+    if (modeloDoc) {
+      const grau = (v: any) => (v == null || v === '' ? '' : fmtRx(v));
+      const rx = (o: 're' | 'le') => ({ ESF: grau(c[`rx_${o}_esf`]), CIL: grau(c[`rx_${o}_cil`]), EIXO: c[`rx_${o}_eixo`] ? String(c[`rx_${o}_eixo`]) : '', DNP: c[`rx_${o}_dnp`] || '' });
+      let idade = '';
+      if (nascimento && c.date && nascimento < c.date) {
+        const n = Number(c.date.slice(0, 4)) - Number(nascimento.slice(0, 4)) - (c.date.slice(5, 10) < nascimento.slice(5) ? 1 : 0);
+        idade = `${n} ${n === 1 ? 'ano' : 'anos'}`;
+      }
+      abrirDocumentoImprimivel({
+        title: `Receita — ${c.customer_name}`,
+        filename: `receita-${(c.customer_name || 'paciente').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${c.date || ''}.pdf`,
+        ...receituarioFaixa(modeloDoc.modelo, modeloDoc.clinica, {
+          nome: c.customer_name || '', idade, data: fmtDate(c.date), validade, profissional: c.professional_name || '', rxOd: rx('re'), rxOe: rx('le'),
+          adicao: c.rx_adicao ? fmtAdicao(c.rx_adicao) : '', tipoLente: c.rx_tipo_lente || '', tratamento: c.rx_tratamento || '', obs: c.anamnese_obs || '',
+        }),
+        windowFeatures: 'width=880,height=1000',
+      });
+      return;
+    }
 
     const css = `
         body { font-family: Arial, sans-serif; color: #000; font-size: 13px; }

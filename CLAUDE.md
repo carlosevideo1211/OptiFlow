@@ -969,4 +969,7 @@ MRR (Ativos) corrigido de R$ 550,00 para R$ 770,00.
 - Tipo de lente e tratamento sao texto livre: lerTipoLente/lerTratamento marcam os quadradinhos; o que sobra sai escrito
   ("Outro: Max lux..."). Exames preenchidos que o modelo nao tem viram a folha "Exames complementares". Texto longo encolhe
   o espacamento da folha (--k) para caber no A4. PERTO: calcular_perto=true (The Opto) = esferico de longe + adicao, mesmo cil/eixo; a DNP de perto sai com traco.
-- Prontuario, atestado, laudo e demais documentos continuam no visual antigo.
+- 29/12 (cont.): atestado, laudo, declaracao, termo, encaminhamento (documentoFaixa), prontuario (prontuarioFaixa) e a receita
+  do Historico tambem saem no modelo, so na conta com a chave; textos legais iguais. Prontuario/Historico leem o modelo por
+  useModeloDoc.ts. Diferencas so no modelo: atestado usa a HORA DA CONSULTA (o antigo usa a hora da impressao) e o laudo, sem
+  acuidade preenchida, puxa a AV do RX Final para a coluna C/C. Tabela maior que a folha continua na seguinte (AJUSTAR).

@@ -9,9 +9,9 @@ import {
   Paperclip, Upload, Plus, X as XIcon
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { bloco, linhas, tabela, htmlExames, CSS_FICHA_PAGINAS, PAGINAR_FICHA, TONO_TECNICAS, TONO_PADRAO } from './fichaExames';
+import { bloco, linhas, tabela, esc, htmlExames, CSS_FICHA_PAGINAS, PAGINAR_FICHA, TONO_TECNICAS, TONO_PADRAO } from './fichaExames';
 import { carregarFormasPagamento, comFormaAtual } from './formasPagamento';
-import { receituarioFaixa, fichaFaixa, type ModeloImpressao } from './modeloFaixa';
+import { receituarioFaixa, fichaFaixa, documentoFaixa, type ModeloImpressao } from './modeloFaixa';
 import EscolherAvaliacoes, { SECAO_KEY_MAP } from './EscolherAvaliacoes';
 import { abrirDocumentoImprimivel, getCabecalhoLoja, tintColor, CABECALHO_COR_PADRAO, type DadosLoja } from '../../utils/printDoc';
 import {
@@ -488,6 +488,16 @@ export default function AtendimentoPage() {
     </div>`;
   };
 
+  // Nota do rodape nos documentos do modelo proprio: a da clinica (Ficha Clinica > Rodape) ou a padrao; rodape ligado e vazio = sem nota.
+  const notaDoc = (cidade: string): string => {
+    const doc = document.createElement('div');
+    doc.innerHTML = rodapeDoc(cidade, '');
+    const caixa = doc.firstElementChild as HTMLElement | null;
+    if (!caixa || !caixa.textContent?.trim()) return '';
+    if (!(rodapeConfig.ativo && rodapeConfig.html)) return esc((caixa.firstChild?.textContent || '').trim());
+    return caixa.innerHTML;
+  };
+
   const assinaturaDoc = (prof: string, dt: string) => `
     <div style="margin-top:60px; text-align:center;">
       <div style="border-top:2px solid ${corDoc}; width:220px; margin:0 auto 6px;"></div>
@@ -525,6 +535,30 @@ export default function AtendimentoPage() {
     const dtExtenso = dtObj.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' });
     // ex: "Rio de Janeiro, 19 de maio de 2026"
     const cidadeData = `${cidade}, ${dtExtenso}`;
+
+    // Modelo proprio da clinica (The Opto): mesmos textos, visual da receita. A hora e a da consulta, nao a da impressao.
+    if (modeloDoc) {
+      const p = (t: string) => `<p>${t}</p>`, b = (t: string) => `<strong>${esc(t)}</strong>`;
+      const idDoc = [rg ? `portador(a) do RG: ${b(rg)},` : '', cpf ? `CPF: ${b(cpf)}` : ''].filter(Boolean).join(' ');
+      const textos: Record<string, string> = {
+        atestado: p(`Atesto para os devidos fins, que o(a) Sr(a) ${b(nome)}${cpf ? `, inscrito(a) no CPF: ${b(cpf)},` : ','} paciente sob meus cuidados, foi atendido(a) no dia ${b(dtCurta)} às ${b(String(consultation?.time || '').slice(0, 5) || hora)}, onde realizou exames para diagnosticar e tratar alterações do sistema visual e motor.`),
+        declaracao: p(`Eu, ${b(nome)}, brasileiro(a)${idDoc ? ', ' + idDoc : ''}, declaro para devidos fins que recebi as informações devidas referente à realização do serviço optométrico prestado a mim (exame de vista), onde o mesmo custa o valor de ${docValorExame ? `R$ ${b(docValorExame)}` : 'o valor acordado'}, e que a prescrição óptica estará à minha disposição mediante o pagamento da mesma. Sendo assim, fica esclarecido que a eventual compra de algum produto na ÓTICA foi de inteira escolha minha, isentando a empresa de qualquer intenção de ferir o código de defesa do consumidor.`) + p('Assino abaixo e subscrevo.'),
+        termo: p('Recebi instruções sobre cuidado visual e me foi explicado os resultados do exame. Sou ciente de que o exame é praticado por um profissional da área da saúde não médico: Optometrista, o qual é o fisiologista visual, encarregado de prevenir, diagnosticar e tratar alterações do sistema visual e motor.'),
+        encaminhamento: p('Declaro ter sido orientado(a) a procurar um profissional médico por suspeita de alteração patológica, detectada no exame do Optometrista/Ortoptista/NeuroOptometrista e que a responsabilidade pela conduta clínica ficará a cargo do profissional médico escolhido por mim.'),
+      };
+      abrirDocumentoImprimivel({
+        title: tipo + ' — ' + nome,
+        filename: tipo + '-' + slugPaciente(nome) + '.pdf',
+        ...documentoFaixa(modeloDoc, clinicaBranding, {
+          tipo, nome, profissional: prof, data: dtCurta, cidadeData: [cidade, dtExtenso].filter(Boolean).join(', '),
+          idade: idade ? (/\D/.test(String(idade)) ? String(idade) : `${idade} ${String(idade) === '1' ? 'ano' : 'anos'}`) : '',
+          texto: textos[tipo] || '', nota: notaDoc(cidade), av, avRx: { od: rxOd.AV, oe: rxOe.AV, perto: rxAvPerto },
+        }),
+        windowFeatures: 'width=880,height=1000',
+        ...whatsDoc('documento da consulta (' + tipo + ')'),
+      });
+      return;
+    }
 
     let body = '';
 

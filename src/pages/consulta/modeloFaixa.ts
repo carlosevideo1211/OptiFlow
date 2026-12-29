@@ -2,7 +2,7 @@
 // clinica de 3 folhas, com faixa colorida no topo, titulo a direita e rodape com os dados da clinica.
 // Liga por conta em clinic_settings.ficha_layout.modelo_impressao (jsonb; as telas de Ficha Clinica e Avaliacoes
 // preservam essa chave). Conta sem essa chave continua com os documentos de sempre.
-import { esc, htmlExames, bloco, linhas, tabela, type DadosExames } from './fichaExames';
+import { esc, htmlExames, htmlConsultaCompleta, bloco, linhas, tabela, type DadosExames } from './fichaExames';
 
 export interface ModeloImpressao {
   nome: 'faixa';
@@ -94,6 +94,10 @@ const css = (cor: string) => `
   .grupo { font-size: 11px; font-weight: 700; color: #3f3f46; margin: 0 0 9px; } .grupo span { font-weight: 500; }
   .ops { display: flex; margin-bottom: 16px; } .op { width: 227px; display: flex; align-items: center; font-size: 14px; } .op.larga { flex: 1; width: auto; }
   .q { width: 18px; height: 18px; border: 1.3px solid #6b6b73; margin-right: 11px; flex-shrink: 0; text-align: center; line-height: 15px; font-size: 14px; font-weight: 700; color: ${cor}; }
+  .texto { font-size: 14.5px; line-height: 1.95; text-align: justify; margin-top: 44px; } .texto p { margin-bottom: 16px; }
+  .local { text-align: center; font-size: 13px; color: #3f3f46; margin-top: 46px; }
+  .nota { font-size: 9.5px; line-height: 1.5; color: #6b6b73; text-align: center; margin-bottom: 12px; }
+  .consulta { background: ${cor}; color: #fff; font-size: 13px; font-weight: 700; border-radius: 5px; padding: 7px 12px; margin-top: 18px; }
   .obs { border: 1px solid #b9bac0; border-radius: 7px; min-height: calc(78px * var(--k)); padding: 9px 12px; font-size: calc(8px + 4px * var(--k)); line-height: 1.45; overflow-wrap: anywhere; }
 `;
 
@@ -112,13 +116,25 @@ const AJUSTAR = `
         var blocos = Array.prototype.slice.call(extra.querySelectorAll('.bloco')), pag = extra;
         blocos.forEach(function(b){ b.remove(); });
         var molde = extra.cloneNode(true);
-        blocos.forEach(function(b){
+        while (blocos.length) {
+          var b = blocos.shift();
           pag.querySelector('.miolo').appendChild(b);
           if (pag.offsetHeight > LIM && pag.querySelectorAll('.bloco').length > 1) {
             var nova = molde.cloneNode(true); pag.parentNode.insertBefore(nova, pag.nextSibling);
             nova.querySelector('.miolo').appendChild(b); pag = nova;
           }
-        });
+          // Tabela maior que uma folha inteira: as linhas que sobram continuam na folha seguinte, com o mesmo titulo.
+          var ts = b.querySelectorAll('table'), t = ts[ts.length - 1];
+          if (pag.offsetHeight > LIM && t && t.rows.length > 2) {
+            var resto = b.cloneNode(false), sec = b.querySelector('.secao'), t2 = t.cloneNode(true);
+            if (sec) resto.appendChild(sec.cloneNode(true));
+            resto.appendChild(t2);
+            Array.prototype.slice.call(t2.rows).forEach(function(r){ if (r.querySelector('td')) r.remove(); });
+            var corpo = t2.tBodies[0] || t2, antes = null;
+            while (pag.offsetHeight > LIM && t.rows.length > 2) { var r = t.rows[t.rows.length - 1]; corpo.insertBefore(r, antes); antes = r; }
+            blocos.unshift(resto);
+          }
+        }
       }
       var ps = document.querySelectorAll('.print-page');
       ps.forEach(function(p, i){
@@ -145,7 +161,8 @@ const topo = (m: ModeloImpressao, c: ClinicaDoc | null, titulo: string) => {
 const campo = (rotulo: string, valor: Valor, largura: string) =>
   `<div class="campo" style="${largura}"><div class="r">${rotulo}</div><div class="v">${esc(valor) || '&nbsp;'}</div></div>`;
 const frase = (m: ModeloImpressao) => (m.frase ? `<div class="frase">“${esc(m.frase)}”</div>${m.frase_autor ? `<div class="autor">${esc(m.frase_autor)}</div>` : ''}` : '');
-const assinatura = (prof: string) => `<div class="assina"><div class="n">${esc(prof) || '&nbsp;'}</div><div class="p">Optometrista</div></div>`;
+const assinatura = (prof: string, papel = 'Optometrista') => `<div class="assina"><div class="n">${esc(prof) || '&nbsp;'}</div><div class="p">${papel}</div></div>`;
+const rodapeClinica = (m: ModeloImpressao, c: ClinicaDoc | null) => `<div class="rodape"><div>${[m.endereco || c?.address, cidadeUF(c, '/')].filter(Boolean).map(esc).join(' • ')}<br>${[cheio(c?.cnpj) ? 'CNPJ ' + cnpjBR(c?.cnpj) : '', foneBR(c?.phone)].filter(Boolean).map(esc).join(' &nbsp;•&nbsp; ')}</div><div class="d"><b class="num"></b><br>${esc(c?.email)}</div></div>`;
 
 export interface DadosReceita {
   nome: string; idade: string; data: string; validade: string; profissional: string;
@@ -209,7 +226,7 @@ export function fichaFaixa(m: ModeloImpressao, c: ClinicaDoc | null, d: DadosFic
   const sec = (t: string) => `<div class="secao">${t}</div>`;
   const grau = (v: Valor) => (cheio(v) ? v + '°' : '');
   const virgula = (v: Valor) => String(v ?? '').replace('.', ',');
-  const rodape = `<div class="rodape"><div>${[m.endereco || c?.address, cidadeUF(c, '/')].filter(Boolean).map(esc).join(' • ')}<br>${[cheio(c?.cnpj) ? 'CNPJ ' + cnpjBR(c?.cnpj) : '', foneBR(c?.phone)].filter(Boolean).map(esc).join(' &nbsp;•&nbsp; ')}</div><div class="d"><b class="num"></b><br>${esc(c?.email)}</div></div>`;
+  const rodape = rodapeClinica(m, c);
   const folha = (sub: string, miolo: string, fim = '', classe = '') => `<div class="print-page ${classe}">${topo(m, c, `FICHA CLÍNICA<div class="t2">OPTOMETRIA</div><div class="sub">${sub}</div>`)}<div class="miolo">${miolo}</div>${fim}${rodape}</div>`;
   const quem = `<div class="campos">${campo('PACIENTE', d.nome, 'flex:1')}${campo('DATA', d.data, 'width:195px')}</div>`;
   const a = d.anamnese, u = x.ultRx;
@@ -259,5 +276,58 @@ export function fichaFaixa(m: ModeloImpressao, c: ClinicaDoc | null, d: DadosFic
 
   const body = folha('Identificação e histórico clínico', f1) + folha('Saúde ocular e reflexos pupilares', f2)
     + (extras ? folha('Exames complementares', quem + extras, '', 'extra') : '') + folha('Avaliação motora e prescrição final', f3, fim);
+  return { css: css(corDe(m)), body, extraScripts: AJUSTAR };
+}
+
+// ── Atestado, laudo, declaracao, termo e encaminhamento (textos iguais aos dos documentos de sempre) ──
+export interface DadosDocumento {
+  tipo: string; nome: string; profissional: string; idade: string; data: string; cidadeData: string;
+  /** Texto do documento, em HTML ja escapado (paragrafos) */
+  texto: string;
+  /** Nota de rodape da clinica, em HTML; vazio = sem nota */
+  nota: string;
+  /** Laudo: acuidade visual e AV do RX Final (usada na coluna C/C quando a acuidade nao foi preenchida) */
+  av: Campos; avRx: { od: string; oe: string; perto: string };
+}
+const TITULOS: Record<string, [string, string]> = {
+  atestado: ['ATESTADO', 'Comparecimento à consulta'], laudo: ['LAUDO<br>OPTOMÉTRICO', 'Acuidade visual'],
+  declaracao: ['DECLARAÇÃO', 'Serviço optométrico'], termo: ['TERMO DE<br>AUTORIZAÇÃO', 'Ciência do paciente'],
+  encaminhamento: ['ENCAMINHAMENTO', 'Avaliação médica'],
+};
+
+export function documentoFaixa(m: ModeloImpressao, c: ClinicaDoc | null, d: DadosDocumento) {
+  const [titulo, sub] = TITULOS[d.tipo] || [esc(d.tipo.toUpperCase()), ''];
+  let miolo = `<div class="texto">${d.texto}</div>`;
+  if (d.tipo === 'laudo') {
+    const a = d.av, semCC = ![a.cc_od_vl, a.cc_oe_vl, a.cc_od_vp, a.cc_oe_vp].some(cheio);
+    const cc = (v: Valor, rx: Valor) => esc(semCC ? rx : v);
+    const linha = (olho: string, sl: Valor, cl: string, sp: Valor, cp: string) => `<tr><td class="olho" style="text-align:left">${olho}</td><td>${esc(sl)}</td><td>${cl}</td><td>${esc(sp)}</td><td>${cp}</td></tr>`;
+    miolo = `<div class="secao">Identificação do paciente</div>
+      <div class="campos">${campo('PACIENTE', d.nome, 'flex:1')}${campo('IDADE', d.idade, 'width:83px')}${campo('DATA', d.data, 'width:111px')}</div>
+      <div class="secao" style="margin-top:26px">Acuidade visual</div>
+      <table class="rx c"><colgroup><col style="width:14%"><col><col><col><col></colgroup><tr><th rowspan="2"></th><th colspan="2">LONGE</th><th colspan="2">PERTO</th></tr><tr><th>S/C</th><th>C/C</th><th>S/C</th><th>C/C</th></tr>
+      ${linha('OD', a.sc_od_vl, cc(a.cc_od_vl, d.avRx.od), a.sc_od_vp, cc(a.cc_od_vp, d.avRx.perto))}${linha('OE', a.sc_oe_vl, cc(a.cc_oe_vl, d.avRx.oe), a.sc_oe_vp, cc(a.cc_oe_vp, d.avRx.perto))}</table>
+      <div style="font-size:11px;color:#55555c">S/C: sem correção &nbsp;•&nbsp; C/C: com correção</div>`;
+  }
+  // Atestado e laudo: quem assina e o profissional. Os outros: o paciente.
+  const doProfissional = d.tipo === 'atestado' || d.tipo === 'laudo';
+  const body = `<div class="print-page">${topo(m, c, `${titulo}<div class="sub">${sub}</div>`)}
+    <div class="miolo">${miolo}<div class="local">${esc(d.cidadeData)}</div>
+      <div style="display:flex;justify-content:center;margin-top:120px">${doProfissional ? assinatura(d.profissional) : assinatura(d.nome, 'Paciente')}</div></div>
+    ${d.nota ? `<div class="nota">${d.nota}</div>` : ''}${rodapeClinica(m, c)}</div>`;
+  return { css: css(corDe(m)), body, extraScripts: AJUSTAR };
+}
+
+/** Prontuario: dados do paciente, resumo e cada consulta completa. `linhasBanco` = linhas de consultations. */
+export function prontuarioFaixa(m: ModeloImpressao, c: ClinicaDoc | null, d: {
+  cadastro: [string, Valor][]; historico: { data: string; profissional: string; queixa: string; diagnostico: string; valida: boolean }[];
+  consultas: { titulo: string; linha: Record<string, any> }[]; geradoEm: string;
+}) {
+  const hist = d.historico.length ? `<table><colgroup><col style="width:13%"><col style="width:24%"><col><col><col style="width:10%"></colgroup><tr><th>Data</th><th>Profissional</th><th>Queixa</th><th>Diagnóstico</th><th style="padding:2px">Válida</th></tr>${d.historico.map(h =>
+    `<tr><td style="padding:2px 6px">${esc(h.data)}</td><td>${esc(h.profissional) || '—'}</td><td>${esc(h.queixa) || '—'}</td><td>${esc(h.diagnostico) || '—'}</td><td style="text-align:center">${h.valida ? 'Sim' : 'Não'}</td></tr>`).join('')}</table>` : '';
+  // O nome da consulta vai dentro do 1o bloco dela, para nao ficar sozinho no fim de uma folha.
+  const consultas = d.consultas.map(x => htmlConsultaCompleta(x.linha).replace(/<div class="bloco"([^>]*)>/, (t) => `${t}<div class="consulta">${esc(x.titulo)}</div>`)).join('');
+  const body = `<div class="print-page extra">${topo(m, c, `PRONTUÁRIO<div class="t2">DO PACIENTE</div><div class="sub">Gerado em ${esc(d.geradoEm)}</div>`)}
+    <div class="miolo">${bloco('Dados cadastrais', linhas(d.cadastro))}${bloco(`Histórico de consultas (${d.historico.length})`, hist)}${consultas}</div>${rodapeClinica(m, c)}</div>`;
   return { css: css(corDe(m)), body, extraScripts: AJUSTAR };
 }

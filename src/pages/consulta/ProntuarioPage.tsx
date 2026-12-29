@@ -4,6 +4,8 @@ import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../lib/supabase';
 import { ArrowLeft, Printer, User, Eye, FileText, Activity } from 'lucide-react';
 import { abrirDocumentoImprimivel } from '../../utils/printDoc';
+import { useModeloDoc } from './useModeloDoc';
+import { prontuarioFaixa } from './modeloFaixa';
 import { htmlConsultaCompleta, esc, CSS_FICHA_PAGINAS, PAGINAR_FICHA } from './fichaExames';
 
 function fmtRx(v: any): string {
@@ -81,12 +83,30 @@ export default function ProntuarioPage() {
     load();
   }, [tenantId, customerId]);
 
+  const modeloDoc = useModeloDoc(tenantId);
   const ultimaRx = consultas.find(c => c.rx_re_esf != null || c.rx_le_esf != null);
 
   const handlePrint = () => {
     if (!customer) return;
     const c = customer;
     const rx = ultimaRx;
+
+    if (modeloDoc) {
+      abrirDocumentoImprimivel({
+        title: `Prontuário — ${c.name}`,
+        filename: `prontuario-${(c.name || 'paciente').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`,
+        ...prontuarioFaixa(modeloDoc.modelo, modeloDoc.clinica, {
+          geradoEm: `${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`,
+          cadastro: [['Nome', c.name], ['CPF', c.cpf], ['Data de nascimento', c.birth_date ? `${fmtDate(c.birth_date)} (${idade(c.birth_date)})` : ''], ['Telefone', c.phone],
+            ['WhatsApp', c.whatsapp !== c.phone ? c.whatsapp : ''], ['E-mail', c.email], ['Endereço', c.address ? [c.address, [c.city, c.state].filter(Boolean).join('/')].filter(Boolean).join(', ') : ''], ['Observações', c.notes]],
+          historico: consultas.map(x => ({ data: fmtDate(x.date), profissional: x.professional_name || '', queixa: x.queixa_principal || '',
+            diagnostico: [x.dx_refrativo, x.dx_motor, x.dx_ocular].filter(Boolean).join(', '), valida: isValida(x.date) })),
+          consultas: consultas.filter(x => x.status !== 'cancelada').map(x => ({ titulo: `Consulta de ${fmtDate(x.date)}${x.professional_name ? ' — ' + x.professional_name : ''}`, linha: x })),
+        }),
+        windowFeatures: 'width=880,height=1000',
+      });
+      return;
+    }
 
     const css = `
         * { box-sizing: border-box; margin: 0; padding: 0; }
