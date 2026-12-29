@@ -973,3 +973,5 @@ MRR (Ativos) corrigido de R$ 550,00 para R$ 770,00.
   do Historico tambem saem no modelo, so na conta com a chave; textos legais iguais. Prontuario/Historico leem o modelo por
   useModeloDoc.ts. Diferencas so no modelo: atestado usa a HORA DA CONSULTA (o antigo usa a hora da impressao) e o laudo, sem
   acuidade preenchida, puxa a AV do RX Final para a coluna C/C. Tabela maior que a folha continua na seguinte (AJUSTAR).
+- 30/12 (retorno do Marcos): a ficha do modelo saia com TODOS os quadros, mesmo vazios. Agora fichaFaixa imprime so exame e
+  linha preenchidos, em quantas folhas precisar (1 no caso comum). A assinatura (.bloco.fim) nunca fica sozinha numa folha.

@@ -1,5 +1,5 @@
 // Modelo de impressao "faixa" (29/12/2026, arquivos enviados pelo Marcos Nain / The Opto): receituario de 1 folha e ficha
-// clinica de 3 folhas, com faixa colorida no topo, titulo a direita e rodape com os dados da clinica.
+// clinica (desde 30/12/2026 so com os exames preenchidos, pedido dele), com faixa colorida no topo, titulo a direita e rodape com os dados da clinica.
 // Liga por conta em clinic_settings.ficha_layout.modelo_impressao (jsonb; as telas de Ficha Clinica e Avaliacoes
 // preservam essa chave). Conta sem essa chave continua com os documentos de sempre.
 import { esc, htmlExames, htmlConsultaCompleta, bloco, linhas, tabela, type DadosExames } from './fichaExames';
@@ -98,6 +98,7 @@ const css = (cor: string) => `
   .local { text-align: center; font-size: 13px; color: #3f3f46; margin-top: 46px; }
   .nota { font-size: 9.5px; line-height: 1.5; color: #6b6b73; text-align: center; margin-bottom: 12px; }
   .consulta { background: ${cor}; color: #fff; font-size: 13px; font-weight: 700; border-radius: 5px; padding: 7px 12px; margin-top: 18px; }
+  .quem { display: none; } .print-page + .print-page .quem { display: block; }
   .obs { border: 1px solid #b9bac0; border-radius: 7px; min-height: calc(78px * var(--k)); padding: 9px 12px; font-size: calc(8px + 4px * var(--k)); line-height: 1.45; overflow-wrap: anywhere; }
 `;
 
@@ -119,8 +120,13 @@ const AJUSTAR = `
         while (blocos.length) {
           var b = blocos.shift();
           pag.querySelector('.miolo').appendChild(b);
+          // Assinatura nao fica sozinha numa folha: aperta o espacamento; se nao couber, leva junto o ultimo exame.
+          var fim = b.classList.contains('fim'), ult = fim && b.previousElementSibling;
+          for (var kf = 1; fim && pag.offsetHeight > LIM && kf > 0.7; ) { kf -= 0.05; pag.style.setProperty('--k', kf.toFixed(2)); }
           if (pag.offsetHeight > LIM && pag.querySelectorAll('.bloco').length > 1) {
+            if (fim) pag.style.removeProperty('--k');
             var nova = molde.cloneNode(true); pag.parentNode.insertBefore(nova, pag.nextSibling);
+            if (fim && pag.querySelectorAll('.bloco').length > 2 && ult) nova.querySelector('.miolo').appendChild(ult);
             nova.querySelector('.miolo').appendChild(b); pag = nova;
           }
           // Tabela maior que uma folha inteira: as linhas que sobram continuam na folha seguinte, com o mesmo titulo.
@@ -219,63 +225,50 @@ export interface DadosFicha {
 export function fichaFaixa(m: ModeloImpressao, c: ClinicaDoc | null, d: DadosFicha) {
   const x = d.exames;
   const h = (px: number) => `style="height:calc(${px}px * var(--k))"`;
+  // Os tres montadores deixam de fora linha em branco e devolvem '' quando nao ha nada: exame nao feito nao sai na ficha.
   // tabela "campo | valor": [rotulo, valor, altura]
-  const lista = (l: [string, Valor, number][], larg = 30) => `<table><colgroup><col style="width:${larg}%"><col></colgroup>${l.map(([t, v, a]) => `<tr ${h(a)}><td class="lbl">${t}</td><td>${esc(v)}</td></tr>`).join('')}</table>`;
-  const odoe = (o: Campos, l: [string, string][], a: number, larg = 27.8) => `<table class="c"><colgroup><col style="width:${larg}%"><col><col></colgroup><tr><th></th><th>OD</th><th>OE</th></tr>${l.map(([k, t]) => `<tr ${h(a)}><td class="lbl">${t}</td><td>${esc(o[k + '_od'])}</td><td>${esc(o[k + '_oe'])}</td></tr>`).join('')}</table>`;
-  const olhos = (cols: string[], od: Valor[], oe: Valor[], a: number) => `<table class="c"><colgroup><col style="width:9.7%">${cols.map(() => '<col>').join('')}</colgroup><tr><th></th>${cols.map(t => `<th>${t}</th>`).join('')}</tr>${([['OD', od], ['OE', oe]] as [string, Valor[]][]).map(([o, vs]) => `<tr ${h(a)}><td class="olho">${o}</td>${vs.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`;
-  const sec = (t: string) => `<div class="secao">${t}</div>`;
+  const lista = (l: [string, Valor, number][], larg = 30) => { const f = l.filter(([, v]) => cheio(v)); return f.length ? `<table><colgroup><col style="width:${larg}%"><col></colgroup>${f.map(([t, v, a]) => `<tr ${h(a)}><td class="lbl">${t}</td><td>${esc(v)}</td></tr>`).join('')}</table>` : ''; };
+  const odoe = (o: Campos, l: [string, string][], a: number, larg = 27.8) => { const f = l.filter(([k]) => cheio(o[k + '_od']) || cheio(o[k + '_oe'])); return f.length ? `<table class="c"><colgroup><col style="width:${larg}%"><col><col></colgroup><tr><th></th><th>OD</th><th>OE</th></tr>${f.map(([k, t]) => `<tr ${h(a)}><td class="lbl">${t}</td><td>${esc(o[k + '_od'])}</td><td>${esc(o[k + '_oe'])}</td></tr>`).join('')}</table>` : ''; };
+  const olhos = (cols: string[], od: Valor[], oe: Valor[], a: number) => ([...od, ...oe].some(cheio) ? `<table class="c"><colgroup><col style="width:9.7%">${cols.map(() => '<col>').join('')}</colgroup><tr><th></th>${cols.map(t => `<th>${t}</th>`).join('')}</tr>${([['OD', od], ['OE', oe]] as [string, Valor[]][]).map(([o, vs]) => `<tr ${h(a)}><td class="olho">${o}</td>${vs.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</table>` : '');
   const grau = (v: Valor) => (cheio(v) ? v + '°' : '');
   const virgula = (v: Valor) => String(v ?? '').replace('.', ',');
-  const rodape = rodapeClinica(m, c);
-  const folha = (sub: string, miolo: string, fim = '', classe = '') => `<div class="print-page ${classe}">${topo(m, c, `FICHA CLÍNICA<div class="t2">OPTOMETRIA</div><div class="sub">${sub}</div>`)}<div class="miolo">${miolo}</div>${fim}${rodape}</div>`;
-  const quem = `<div class="campos">${campo('PACIENTE', d.nome, 'flex:1')}${campo('DATA', d.data, 'width:195px')}</div>`;
   const a = d.anamnese, u = x.ultRx;
 
-  const f1 = `${sec('Identificação do paciente')}
+  const historico = `<div class="bloco"><div class="secao">Identificação do paciente</div>
     <div class="campos">${campo('PACIENTE', d.nome, 'flex:1')}${campo('DATA DO ATENDIMENTO', d.data, 'width:222px')}</div>
-    <div class="campos" style="margin-top:6px">${campo('PROFISSIONAL', d.profissional, 'flex:1')}${campo('RECEITA VÁLIDA ATÉ', d.validade, 'width:222px')}</div>
-    ${sec('Anamnese')}
-    ${lista([['Queixa principal', a.queixa, 46], ['Último exame', a.ultimoExame, 36], ['Sintomas', a.sintomas, 60],
-      ...(a.ocular ? [['Doenças oculares', a.ocular, 40] as [string, Valor, number]] : []),
-      ['Doenças sistêmicas', a.sistemicas, 42], ['Medicamentos', a.medicamentos, 42], ['Antecedentes familiares', a.familiares, 42],
-      ['Usa óculos', a.oculos, 36], ['Usa lente de contato', a.lc, 36], ['Observações', a.obs, 62]])}
-    ${sec('Prescrição do último exame')}
-    ${olhos(['Esférico', 'Cilíndrico', 'Eixo', 'Adição', 'DNP'], [u.re_esf, u.re_cil, grau(u.re_eixo), virgula(u.re_adicao), virgula(u.re_dnp)], [u.le_esf, u.le_cil, grau(u.le_eixo), virgula(u.le_adicao), virgula(u.le_dnp)], 46)}
-    ${lista([['Lentes', u.lente, 42]])}`;
+    <div class="campos" style="margin-top:6px">${campo('PROFISSIONAL', d.profissional, 'flex:1')}${campo('RECEITA VÁLIDA ATÉ', d.validade, 'width:222px')}</div></div>`
+    + bloco('Anamnese', lista([['Queixa principal', a.queixa, 34], ['Último exame', a.ultimoExame, 34], ['Sintomas', a.sintomas, 34], ['Doenças oculares', a.ocular, 34],
+      ['Doenças sistêmicas', a.sistemicas, 34], ['Medicamentos', a.medicamentos, 34], ['Antecedentes familiares', a.familiares, 34],
+      ['Usa óculos', a.oculos, 34], ['Usa lente de contato', a.lc, 34], ['Observações', a.obs, 34]]))
+    + bloco('Prescrição do último exame', olhos(['Esférico', 'Cilíndrico', 'Eixo', 'Adição', 'DNP'], [u.re_esf, u.re_cil, grau(u.re_eixo), virgula(u.re_adicao), virgula(u.re_dnp)], [u.le_esf, u.le_cil, grau(u.le_eixo), virgula(u.le_adicao), virgula(u.le_dnp)], 40)
+      + lista([['Lentes', u.lente, 34]]));
 
   const temTono = [x.tono.od, x.tono.oe, x.tono.hora].some(cheio);
-  const f2 = `${quem}${sec('Biomicroscopia')}
-    ${odoe(x.bio, [['cilios', 'Cílios'], ['sobrancelhas', 'Sobrancelhas'], ['palpebras', 'Pálpebras'], ['conjuntiva', 'Conjuntiva'], ['esclerotica', 'Esclerótica'],
-      ['cornea', 'Córnea'], ['iris', 'Íris'], ['pupila', 'Pupila'], ['cristalino', 'Cristalino'], ['camara', 'Câmara'], ['obs', 'Obs.']], 22)}
-    ${sec('Tonometria')}
-    <div class="campos">${campo('TÉCNICA', temTono ? x.tonoTecnica : '', 'flex:2')}${campo('HORA', x.tono.hora, 'flex:1')}${campo('OD', x.tono.od, 'flex:1')}${campo('OE', x.tono.oe, 'flex:1')}</div>
-    ${sec('Oftalmoscopia (direta)')}
-    ${odoe(x.oftal, [['papila', 'Papila'], ['escavacao', 'Escavação'], ['macula', 'Mácula'], ['fixacao', 'Fixação'], ['cor', 'Cor'], ['relacao', 'Relação'], ['obs', 'Obs.']], 22)}
-    ${cheio(x.oftal.bruckner) ? lista([['Reflexo de Bruckner', x.oftal.bruckner, 28]], 41.6) : ''}
-    ${sec('Reflexos pupilares')}
-    ${odoe(x.reflex, [['fotomotor', 'Fotomotor (direto/consensual)'], ['acomodativo', 'Acomodativo']], 28, 35)}
-    ${lista([['Swinging Flashlight (Marcus Gunn)', x.reflex.swinging, 30], ...(cheio(x.reflex.obs) ? [['Obs.', x.reflex.obs, 28] as [string, Valor, number]] : [])], 41.6)}`;
+  const saude = bloco('Biomicroscopia', odoe(x.bio, [['cilios', 'Cílios'], ['sobrancelhas', 'Sobrancelhas'], ['palpebras', 'Pálpebras'], ['conjuntiva', 'Conjuntiva'], ['esclerotica', 'Esclerótica'],
+      ['cornea', 'Córnea'], ['iris', 'Íris'], ['pupila', 'Pupila'], ['cristalino', 'Cristalino'], ['camara', 'Câmara'], ['obs', 'Obs.']], 26))
+    + bloco('Tonometria', temTono ? `<div class="campos" style="margin-bottom:14px">${campo('TÉCNICA', x.tonoTecnica, 'flex:2')}${cheio(x.tono.hora) ? campo('HORA', x.tono.hora, 'flex:1') : ''}${campo('OD', x.tono.od, 'flex:1')}${campo('OE', x.tono.oe, 'flex:1')}</div>` : '')
+    + bloco('Oftalmoscopia (direta)', odoe(x.oftal, [['papila', 'Papila'], ['escavacao', 'Escavação'], ['macula', 'Mácula'], ['fixacao', 'Fixação'], ['cor', 'Cor'], ['relacao', 'Relação'], ['obs', 'Obs.']], 26)
+      + lista([['Reflexo de Bruckner', x.oftal.bruckner, 28]], 41.6))
+    + bloco('Reflexos pupilares', odoe(x.reflex, [['fotomotor', 'Fotomotor (direto/consensual)'], ['acomodativo', 'Acomodativo']], 28, 35)
+      + lista([['Swinging Flashlight (Marcus Gunn)', x.reflex.swinging, 30], ['Obs.', x.reflex.obs, 28]], 41.6));
 
-  // Exames que o modelo nao tem (acuidade, ceratometria, lentes de contato, diagnostico...): so se foram preenchidos.
+  // Exames que o modelo nao tem (acuidade, ceratometria, lentes de contato, diagnostico...).
   const vazio: Campos = {};
   const extras = htmlExames({ ...x, ultRx: vazio, bio: vazio, tono: vazio, oftal: vazio, reflex: vazio, motor: vazio, ppc: vazio })
     + bloco('Prescrição de lentes de contato', tabela(['Esférico', 'Cilíndrico', 'Eixo', 'AV'], [['OD', d.lc.od.ESF, d.lc.od.CIL, d.lc.od.EIXO, d.lc.od.AV], ['OE', d.lc.oe.ESF, d.lc.oe.CIL, d.lc.oe.EIXO, d.lc.oe.AV]])
       + linhas([['Lente', d.lc.lente], ['Observações', d.lc.obs]]))
     + bloco('Diagnóstico e conduta', linhas([['Refrativo', d.dx.refrativo], ['Motor', d.dx.motor], ['Ocular', d.dx.ocular], ['Conduta', d.dx.conduta], ['Controle', d.dx.controle], ['Obs.', d.dx.obs]]));
 
-  const f3 = `${quem}${sec('Avaliação motora')}
-    ${odoe(x.motor, [['kappa', 'Ângulo Kappa'], ['ducoes', 'Ducções'], ['versoes', 'Versões']], 34)}
-    ${lista([['Hirschberg', x.motor.hirschberg, 35], ['Obs.', x.motor.obs, 47]])}
-    ${sec('PPC')}
-    ${lista([['Objeto real (O.R)', x.ppc.or, 35], ['Luz', x.ppc.luz, 35], ['Filtro vermelho (F.V)', x.ppc.fv, 35], ['Obs.', x.ppc.obs, 47]])}
-    ${sec('RX final - prescrição para óculos')}
-    ${olhos(['Esférico', 'Cilíndrico', 'Eixo', 'AV', 'Prisma', 'DNP'], [d.rxOd.ESF, d.rxOd.CIL, grau(d.rxOd.EIXO), d.rxOd.AV, d.rxOd.PRISMA, d.rxOd.DNP],
-      [d.rxOe.ESF, d.rxOe.CIL, grau(d.rxOe.EIXO), d.rxOe.AV, d.rxOe.PRISMA, d.rxOe.DNP], 46)}
-    ${lista([['Adição', d.adicao, 41]])}`;
-  const fim = `<div style="display:flex;justify-content:space-between;align-items:flex-end;margin:48px 0 16px"><div style="width:240px">${frase(m)}</div>${assinatura(d.profissional)}</div>`;
+  const final = bloco('Avaliação motora', odoe(x.motor, [['kappa', 'Ângulo Kappa'], ['ducoes', 'Ducções'], ['versoes', 'Versões']], 30)
+      + lista([['Hirschberg', x.motor.hirschberg, 34], ['Obs.', x.motor.obs, 34]]))
+    + bloco('PPC', lista([['Objeto real (O.R)', x.ppc.or, 34], ['Luz', x.ppc.luz, 34], ['Filtro vermelho (F.V)', x.ppc.fv, 34], ['Obs.', x.ppc.obs, 34]]))
+    + bloco('RX final - prescrição para óculos', olhos(['Esférico', 'Cilíndrico', 'Eixo', 'AV', 'Prisma', 'DNP'], [d.rxOd.ESF, d.rxOd.CIL, grau(d.rxOd.EIXO), d.rxOd.AV, d.rxOd.PRISMA, d.rxOd.DNP],
+      [d.rxOe.ESF, d.rxOe.CIL, grau(d.rxOe.EIXO), d.rxOe.AV, d.rxOe.PRISMA, d.rxOe.DNP], 40) + lista([['Adição', d.adicao, 34]]))
+    + `<div class="bloco fim"><div style="display:flex;justify-content:space-between;align-items:flex-end;margin:calc(96px * var(--k)) 0 14px"><div style="width:240px">${frase(m)}</div>${assinatura(d.profissional)}</div></div>`;
 
-  const body = folha('Identificação e histórico clínico', f1) + folha('Saúde ocular e reflexos pupilares', f2)
-    + (extras ? folha('Exames complementares', quem + extras, '', 'extra') : '') + folha('Avaliação motora e prescrição final', f3, fim);
+  // Folha unica "extra": AJUSTAR divide os blocos em quantas folhas A4 forem precisas. `quem` so aparece da 2a em diante.
+  const body = `<div class="print-page extra">${topo(m, c, 'FICHA CLÍNICA<div class="t2">OPTOMETRIA</div><div class="sub">Registro do atendimento</div>')}
+    <div class="miolo"><div class="quem"><div class="campos">${campo('PACIENTE', d.nome, 'flex:1')}${campo('DATA', d.data, 'width:195px')}</div></div>${historico}${saude}${extras}${final}</div>${rodapeClinica(m, c)}</div>`;
   return { css: css(corDe(m)), body, extraScripts: AJUSTAR };
 }
 
